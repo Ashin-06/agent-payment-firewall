@@ -244,7 +244,7 @@ agentfw/
   server.py      console backend
 docs/            design, evaluation, related work, threat model, runbook
 results/         raw output of every published number
-tests/           249 tests
+tests/           250 tests
 ```
 
 ## Limitations
