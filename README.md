@@ -40,6 +40,7 @@ python -m pytest -q                         # 249 tests
 python -m agentfw bench                     # 28 attacks and 22 normal tasks
 python -m agentfw paired                    # 43 should-act and should-abstain pairs
 python -m agentfw redteam --sessions 2000   # exploits, random sessions, adaptive attacker, each layer removed
+python -m agentfw realdata                  # injection detector on 1,662 public prompts (Gandalf, deepset)
 python -m agentfw serve                     # console on http://127.0.0.1:8004; type "replay A16" to watch an attack
 python -m agentfw mcp                       # the firewall as an MCP server
 ```

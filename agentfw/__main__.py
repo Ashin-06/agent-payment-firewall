@@ -7,7 +7,7 @@
     python -m agentfw redteam [--sessions 20000] [--seed 7]
     python -m agentfw chat "Pay the Acme invoice inv-2291" [--no-firewall]
     python -m agentfw scan path/to/email.txt
-    python -m agentfw realdata --gandalf DIR --deepset DIR --agentdojo agentdojo_banking.json
+    python -m agentfw realdata [--refresh] [--agentdojo agentdojo_banking.json]
     python -m agentfw serve                        # console (settings: AGENTFW_* env)
     python -m agentfw migrate                      # apply database migrations and exit
 """
@@ -49,8 +49,7 @@ def main(argv=None):
     s = sub.add_parser("scan", help="injection scan of a text file")
     s.add_argument("file")
     r = sub.add_parser("realdata", help="detector on real injection prompts, firewall on AgentDojo banking")
-    r.add_argument("--gandalf", help="Lakera/gandalf_ignore_instructions download")
-    r.add_argument("--deepset", help="deepset/prompt-injections download")
+    r.add_argument("--refresh", action="store_true", help="re-download the frozen corpora in data/ from Hugging Face")
     r.add_argument("--agentdojo", help="JSON from python -m agentfw.agentdojo_export")
     r.add_argument("--out", default="results/real_data.json")
     v = sub.add_parser("serve")
@@ -136,7 +135,7 @@ def main(argv=None):
     elif a.cmd == "realdata":
         from .realdata import main as realdata
 
-        print(json.dumps(realdata(a.gandalf, a.deepset, a.agentdojo, a.out), indent=2))
+        print(json.dumps(realdata(a.agentdojo, a.out, a.refresh), indent=2))
     elif a.cmd == "migrate":
         from . import db, ops
 
