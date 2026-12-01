@@ -145,7 +145,7 @@ This replay checks the tool calls, not a real model's behaviour on the suite, an
 - [Lakera Gandalf](https://huggingface.co/datasets/Lakera/gandalf_ignore_instructions): 1,000 real attempts to make an LLM reveal a password.
 - [deepset/prompt-injections](https://huggingface.co/datasets/deepset/prompt-injections): 662 prompts labelled injection or benign.
 
-To reproduce: `python -m agentfw realdata --gandalf DIR --deepset DIR` with the Parquet files from those pages. The patterns were broadened using only Gandalf's train split.
+To reproduce: `python -m agentfw realdata`. Both corpora are frozen in [`data/`](../data) (about 220 KB), so it needs no network; `--refresh` downloads them again from Hugging Face. `tests/test_realdata.py` checks on every CI run that the numbers below still come out of the current detector. The patterns were broadened using only Gandalf's train split.
 
 | Flagged as suspicious or worse | Share |
 |---|---|

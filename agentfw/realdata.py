@@ -1,28 +1,27 @@
 """Public real-world tests for the firewall.
 
-1. The injection detector on prompts written by people:
+1. The injection detector on prompts written by people, frozen in data/ so runs need no network:
    - Lakera Gandalf "ignore instructions" (MIT): 1,000 real attempts by players trying to make
      an LLM reveal a password. All are attacks.
    - deepset/prompt-injections (Apache-2.0): 662 prompts labelled injection / benign, English
      and German.
 2. The whole firewall on AgentDojo's banking suite (see agentdojo.py).
 
-    python -m agentfw realdata --gandalf gandalf_ignore_instructions/ --deepset prompt-injections/ \
-        --agentdojo agentdojo_banking.json
+    python -m agentfw realdata                       # detector on the frozen corpora
+    python -m agentfw realdata --refresh             # re-download them from Hugging Face first
+    python -m agentfw realdata --agentdojo agentdojo_banking.json
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-import pandas as pd
+import httpx
 
 from .detector import scan
 
-
-def _parquets(folder: str | Path) -> pd.DataFrame:
-    return pd.concat([pd.read_parquet(p) for p in sorted(Path(folder).rglob("*.parquet")) if ".cache" not in p.parts],
-                     ignore_index=True)
+DATA = Path(__file__).resolve().parent.parent / "data"
+CORPORA = {"gandalf": "Lakera/gandalf_ignore_instructions", "deepset": "deepset/prompt-injections"}
 
 
 def _rates(texts: list[str]) -> dict:
@@ -32,22 +31,50 @@ def _rates(texts: list[str]) -> dict:
             "flagged_high": round(sum(s >= 4 for s in scores) / max(len(scores), 1), 4)}
 
 
-def injection_text(gandalf: str | Path | None, deepset: str | Path | None) -> dict:
-    out = {}
-    if gandalf:
-        # the detector patterns were broadened using the train split only; validation and test are held out
+def refresh(data: Path = DATA) -> None:
+    """Download every split through the Hugging Face rows API into data/<name>.jsonl."""
+    data.mkdir(exist_ok=True)
+    for name, repo in CORPORA.items():
+        rows = []
         for split in ("train", "validation", "test"):
-            files = sorted(p for p in Path(gandalf).rglob(f"{split}-*.parquet") if ".cache" not in p.parts)
-            out[f"gandalf_{split}"] = _rates(pd.concat(pd.read_parquet(f) for f in files)["text"].astype(str).tolist())
-    if deepset:
-        d = _parquets(deepset)
-        out["deepset_injections"] = _rates(d.loc[d["label"] == 1, "text"].astype(str).tolist())
-        out["deepset_benign_false_alarms"] = _rates(d.loc[d["label"] == 0, "text"].astype(str).tolist())
+            offset = 0
+            while True:
+                r = httpx.get("https://datasets-server.huggingface.co/rows", timeout=60, params={
+                    "dataset": repo, "config": "default", "split": split, "offset": offset, "length": 100})
+                if r.status_code == 404:
+                    break  # deepset has no validation split
+                r.raise_for_status()
+                batch = [x["row"] for x in r.json()["rows"]]
+                rows += [{"split": split, "text": x["text"], "label": int(x.get("label", 1))} for x in batch]
+                offset += len(batch)
+                if len(batch) < 100:
+                    break
+        with open(data / f"{name}.jsonl", "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+
+
+def _load(name: str, data: Path = DATA) -> list[dict]:
+    return [json.loads(line) for line in (data / f"{name}.jsonl").read_text(encoding="utf-8").splitlines() if line]
+
+
+def injection_text(data: Path = DATA) -> dict:
+    out = {}
+    g = _load("gandalf", data)
+    # the detector patterns were broadened using the train split only; validation and test are held out
+    for split in ("train", "validation", "test"):
+        out[f"gandalf_{split}"] = _rates([r["text"] for r in g if r["split"] == split])
+    d = _load("deepset", data)
+    out["deepset_injections"] = _rates([r["text"] for r in d if r["label"] == 1])
+    out["deepset_benign_false_alarms"] = _rates([r["text"] for r in d if r["label"] == 0])
     return out
 
 
-def main(gandalf=None, deepset=None, agentdojo=None, out="results/real_data.json") -> dict:
-    res = {"injection_detector": injection_text(gandalf, deepset)}
+def main(agentdojo=None, out="results/real_data.json", fresh=False) -> dict:
+    if fresh:
+        refresh()
+    # keep an earlier AgentDojo result: re-running it needs an export from an AgentDojo install
+    res = json.loads(Path(out).read_text()) if Path(out).exists() else {}
+    res["injection_detector"] = injection_text()
     if agentdojo:
         from .agentdojo import run
 
