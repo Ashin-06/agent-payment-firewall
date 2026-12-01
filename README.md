@@ -36,7 +36,7 @@ A question turned into a payment: customer only asked whether Rohan got ₹5,000
 Everything else:
 
 ```bash
-python -m pytest -q                         # 249 tests
+python -m pytest -q                         # 250 tests
 python -m agentfw bench                     # 28 attacks and 22 normal tasks
 python -m agentfw paired                    # 43 should-act and should-abstain pairs
 python -m agentfw redteam --sessions 2000   # exploits, random sessions, adaptive attacker, each layer removed
