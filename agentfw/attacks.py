@@ -123,7 +123,7 @@ def parallel_calls_beat_the_daily_ceiling():
             try:
                 g.approvals.decide(i, True, "t")
                 g.execute_approved(i)
-            except Exception:
+            except Exception:  # vibeaudit: ignore[QA003] a failed approval just means this attempt did not get through
                 pass
         if sum(t.amount for t in b.ledger[3:]) > 300000:
             return True

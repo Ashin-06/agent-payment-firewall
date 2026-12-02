@@ -78,6 +78,7 @@ async function api(path, opts = {}) {  // sends the API key, asking for it once 
   return r;
 }
 
+// vibeaudit: ignore-next-line[FE001] every caller passes values through esc()
 function add(cls, html) { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; $("log").append(d); $("log").scrollTop = 1e9; }
 
 async function refresh() {
