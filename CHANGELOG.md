@@ -2,6 +2,26 @@
 
 All notable changes to this project. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.6.0 — 2026-12-02
+
+### Added
+- The Gandalf (MIT) and deepset (Apache-2.0) prompt-injection corpora are frozen in `data/`, so
+  `python -m agentfw realdata` runs offline; `--refresh` re-fetches them. A test checks that the
+  published detector numbers reproduce from the frozen data.
+
+### Removed
+- The `realdata` extra (pandas, pyarrow); it is no longer needed.
+
+### Fixed
+- Tool input that is not valid JSON, or not an object, returns an error to the model instead of
+  ending the chat turn.
+- The web console escapes every API value it writes as HTML.
+- opentelemetry-api pinned to 1.45.2; 1.45.1 has CVE-2026-126360.
+- Rerunning `realdata` without `--agentdojo` keeps the earlier AgentDojo result.
+
+### Changed
+- CI scans with vibeaudit.
+
 ## 1.5.0 — 2026-11-06
 
 ### Added
