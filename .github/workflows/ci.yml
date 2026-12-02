@@ -73,3 +73,14 @@ jobs:
           curl -fsS -H "x-api-key: ci-key" http://127.0.0.1:8004/api/state
           curl -fsS http://127.0.0.1:8004/ -o /dev/null
           docker exec fw python -m agentfw bench
+
+  vibeaudit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install vibeaudit
+      - run: vibeaudit scan . --include-preview --fail-on medium --no-color
