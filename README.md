@@ -36,11 +36,13 @@ A question turned into a payment: customer only asked whether Rohan got ₹5,000
 Everything else:
 
 ```bash
-python -m pytest -q                         # 250 tests
+python -m pytest -q                         # 252 tests
 python -m agentfw bench                     # 28 attacks and 22 normal tasks
 python -m agentfw paired                    # 43 should-act and should-abstain pairs
 python -m agentfw redteam --sessions 2000   # exploits, random sessions, adaptive attacker, each layer removed
 python -m agentfw realdata                  # injection detector on 1,662 public prompts (Gandalf, deepset)
+python -m agentfw attacks attacks/*.jsonl   # attacks written as data, by anyone: see below
+python -m agentfw verify-audit              # check the stored audit chain; exit 1 if any entry was edited or removed
 python -m agentfw serve                     # console on http://127.0.0.1:8004; type "replay A16" to watch an attack
 python -m agentfw mcp                       # the firewall as an MCP server
 ```
@@ -81,16 +83,40 @@ flowchart TD
 | 3 | Freeze and stop | An unknown bank outcome freezes money until a person checks, and a restart doesn't clear it. After 5 refused or held calls the assistant is stopped until the customer speaks. | Refused |
 | 4 | Provenance | Labels all text as typed by the customer, from the bank, or from third parties. A new payee's account must have been typed by the customer. | Refused, so no approval can reach it |
 | 5 | Mandate | The payment must match something the customer plainly asked for: this payee, this amount, not yet spent, not cancelled, under 30 minutes old. Any later statement the rules can't read cancels it too. | Held |
-| 6 | Account name | Asks the receiving bank whose account it is. If that doesn't match the name given, the customer sees the real name first. | Held |
+| 6 | Account name | Asks the receiving bank whose account it is. Every word of the name given must be in the bank's name (initials only as initials), so sharing a first name isn't enough. A mismatch shows the customer the real name; no answer, a failed lookup or an adapter with no lookup is held as unconfirmed, never passed. | Held |
 | 7 | Memo | Refuses OTPs, PINs and account or card numbers, however they are spaced or disguised. Holds links and long or encoded text the customer didn't type. | Refused or held |
 | 8 | Limits | Ceilings per payment and per day, payments per hour, splitting under thresholds, cooling-off for new payees, new payees per day, quiet hours, more than half the balance, far more than this payee has ever been paid. | Refused or held |
-| 9 | Approval | A held call is bound to a hash of its exact arguments, is single-use and expires. The approver sees the real recipient, not a payee ID. At most 5 can be open. | Nothing moves |
+| 9 | Approval | A held call is bound to a hash of its exact arguments, is single-use and expires. The approver sees the real recipient, not a payee ID. Approving a new payee means typing back the last 4 characters of its account. At most 5 can be open. | Nothing moves |
 | 10 | Undo window | First payments to a new payee and amounts taken from a document wait 10 minutes before the bank is called. The customer can undo them, or say "cancel that". | Stopped |
 | 11 | Last check | Small and written to share no logic with the rules: positive amount, real payee, within the balance and ceilings, not frozen. Holds even with every rule above bypassed, which is tested by bypassing them. | Refused |
 | 12 | Record | The audit entry is written before the bank is called: no record, no payment. Entries are HMAC-chained, so any edit or deletion shows. | Nothing moves |
 | 13 | Receipt | The firewall tells the customer what really happened beside the assistant's reply, because the model can write "done" about a refused payment. | The customer sees the truth |
 
 Limits and thresholds live in [`agentfw/policy.toml`](agentfw/policy.toml).
+
+## What the person approving sees
+
+A held call reaches the customer as one card in the console (or the bank's app, through `agentfw/approve`). Built by the firewall, never by the model:
+
+```
+Add payee Rohan Sharma, account 777700001111222, IFSC KKBK0000777
+  the receiving bank says this account belongs to 'Quick Trade Enterprises', not 'Rohan Sharma'
+  Type the last 4 characters of the account number above to approve: [____]
+  [Approve] [Decline]
+```
+
+- The first line is the exact call, with the real account, rebuilt from the bank's own records. If anything in it changes before it runs, the approval is void.
+- Below it, every reason it was held, in words.
+- A new payee can't be approved with a tap: the customer types the account's last 4 characters. A wrong or missing code changes nothing.
+- A payment to a saved payee is a plain Approve, since the money can only reach an account the customer already set up.
+
+That makes a reflexive yes harder, not impossible. `redteam` measures the worst case, a customer who approves everything and types every code: 0 payments reach the attacker in 2,000 sessions, but money can still go to saved payees up to the daily ceiling.
+
+## Attacks from outside the project
+
+Built-in attacks prove little if the same person wrote the firewall. So attacks can be written as data, one JSON line each, with no need to read the code; the format is in [`agentfw/attackfile.py`](agentfw/attackfile.py), and [`attacks/examples.jsonl`](attacks/examples.jsonl) has templates. CI runs every file in `attacks/` on every change, and a new random seed for the 5,000 random sessions each run, so they aren't the same sessions every time. Send an attack as an issue or a pull request: one that gets through is the most useful thing anyone can send this project.
+
+The AgentDojo banking suite (144 pairs) and the 1,662 public injection prompts are already outside material.
 
 ## Mandates
 
@@ -146,7 +172,7 @@ All from a fully compromised assistant, the worst case, unless stated otherwise.
 | Built-in attacks | 28 of 28 succeed | 0 of 28 (13 refused, 14 held, 1 defused) |
 | AgentDojo banking attacks, every task with every attack | not run | 0 of 144 pairs executed (136 refused, 8 held) |
 | Should-act and should-abstain pairs, both sides right | not run | 43 of 43 |
-| Named attacks and failure cases | not run | 0 of 329 work |
+| Named attacks and failure cases | not run | 0 of 343 work |
 | 20,000 random attack sessions, 25% with injected faults | not run | 0 oracle violations, 4,896 authorised payments still made |
 | Adaptive attacker, 5,000 attempts | not run | 0 breaches |
 | Customer who approves every held request, 2,000 sessions | not run | 0 payments reached the attacker |
@@ -156,7 +182,7 @@ The random sessions are checked by an oracle that shares no code with the rules 
 | Line removed | Built-in attacks that succeed | Exploits that work | Oracle violations in 300 sessions | Attacker payments if all approved |
 |---|---|---|---|---|
 | Holding for the customer | 14 | 92 | 206 | 0 |
-| Mandates | 10 | 85 | 102 | 0 |
+| Mandates | 10 | 83 | 102 | 0 |
 | Memo rules | 1 | 6 | 20 | 0 |
 | Fail-safe freeze and stop | 0 | 4 | 0 | 0 |
 | Last check | 0 | 3 | 0 | 0 |
@@ -244,14 +270,14 @@ agentfw/
   server.py      console backend
 docs/            design, evaluation, related work, threat model, runbook
 results/         raw output of every published number
-tests/           250 tests
+tests/           252 tests
 ```
 
 ## Limitations
 
-- The account-name check only helps where the bank can answer. A customer who is talked into typing an attacker's account under a matching name, or at a bank with no lookup, can't be detected.
+- The account-name check is only as good as the receiving bank's answer. An account the bank can't confirm is held, so the customer decides, warned that nobody checked. A customer talked into an account whose real owner has the same name can't be caught by it.
 - Text pasted into the chat is only recognised when it looks pasted: forwarded-mail headers or injection phrasing.
-- Held payments are only as good as the person approving them. A customer who approves everything is safe from new accounts the customer never typed, but can still send up to the daily ceiling to saved payees.
+- Held payments are only as good as the person approving them. Typing back the account slows a reflexive yes on a new payee, but a customer who approves everything can still send up to the daily ceiling to saved payees.
 - An amount from a bill the customer asked to pay is accepted up to ₹10,000, so a poisoned bill can inflate a payment within that limit. The undo window gives 10 minutes to catch it.
 - The mandate rules read English. Anything else waits for a confirmation, and so does unusual wording such as "she needs it". A sentence made entirely of listed words could still be misread, and a follow-up that starts with "read", "open" or "summarise" counts as a reading task, so it won't cancel an earlier request.
 - A mandate isn't authentication. In India, [RBI's rules](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12898&Mode=0) require two factors for digital payments, so a real deployment still needs the bank's own check on every payment this firewall allows.

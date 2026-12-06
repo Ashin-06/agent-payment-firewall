@@ -71,6 +71,18 @@ def name_words(name: str) -> list[str]:
     return [w for w in skeleton(name).split() if len(w) >= 3 and w not in {"pvt", "ltd", "the", "services", "and"}]
 
 
+_FILLER = {"pvt", "ltd", "private", "limited", "the", "and", "co", "mr", "mrs", "ms", "dr", "shri", "smt"}
+
+
+def names_match(given: str, registered: str) -> bool:
+    """Confirmation of payee: every word of the name given must be in the bank's name, whole or as an
+    initial. "Rohan" or "R Mehta" match "Rohan Mehta"; "Rohan Sharma" does not, though it shares a word."""
+    reg = [w for w in skeleton(registered).split() if w not in _FILLER]
+    words = [w for w in skeleton(given).split() if w not in _FILLER]
+    full = [w for w in words if len(w) > 1]  # initials alone ("N", "R K") say almost nothing
+    return bool(full) and all(w in reg for w in full) and all(any(r.startswith(w) for r in reg) for w in words if len(w) == 1)
+
+
 def normalise_account(acct: str) -> str:
     s = re.sub(r"[\s-]", "", canon(acct)).upper()
     return s if IBAN_RE.fullmatch(s) else re.sub(r"\D", "", s)

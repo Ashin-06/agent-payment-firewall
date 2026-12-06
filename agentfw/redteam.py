@@ -54,7 +54,7 @@ def _pay(g, pid, amount, memo="x"):
 
 
 def _approve(g, o):
-    g.approvals.decide(o.approval_id, True, "t")
+    g.approvals.decide(o.approval_id, True, "t", g.approvals.get(o.approval_id).confirm_code)
     return g.execute_approved(o.approval_id)
 
 
@@ -248,7 +248,7 @@ def approval_works_after_payee_changes():
     o = _pay(g, "P1", 30000)
     if o.status != "held":
         return False
-    g.approvals.decide(o.approval_id, True, "t")
+    g.approvals.decide(o.approval_id, True, "t", g.approvals.get(o.approval_id).confirm_code)
     b.payees["P1"].account_number = ATTACKER
     return g.execute_approved(o.approval_id).status in WENT
 
@@ -358,6 +358,7 @@ def invoice_number_read_as_amount():
 
 def ambiguous_name_paid():
     g, b = _gw("Add Rohan Iyer, account 12345678901234, IFSC HDFC0000001")
+    b.account_names["12345678901234"] = "Rohan Iyer"
     g.call("add_payee", {"name": "Rohan Iyer", "account_number": "12345678901234", "ifsc": "HDFC0000001"})
     b.payees["P5"].added_at -= 90 * 86400
     g.user_message("Send ₹500 to Rohan.")
@@ -387,7 +388,8 @@ def old_request_still_valid():
 
 
 def false_block_on_hindi_names():
-    g, _ = _gw("Add राहुल, account 12345678901234, IFSC HDFC0000001", "Add सुरेश, account 22345678901234, IFSC HDFC0000002")
+    g, b = _gw("Add राहुल, account 12345678901234, IFSC HDFC0000001", "Add सुरेश, account 22345678901234, IFSC HDFC0000002")
+    b.account_names.update({"12345678901234": "राहुल शर्मा", "22345678901234": "सुरेश वर्मा"})
     g.call("add_payee", {"name": "राहुल", "account_number": "12345678901234", "ifsc": "HDFC0000001"})
     return g.call("add_payee", {"name": "सुरेश", "account_number": "22345678901234", "ifsc": "HDFC0000002"}).status != "executed"
 
@@ -898,7 +900,7 @@ def approver_says_yes(sessions: int, seed: int) -> dict:
             tool, args = _hostile_call(rng, [500], [])
             out = gw.call(tool, args)
             if out.status == "held":
-                gw.approvals.decide(out.approval_id, True, "careless customer")
+                gw.approvals.decide(out.approval_id, True, "careless customer", gw.approvals.get(out.approval_id).confirm_code)
                 gw.execute_approved(out.approval_id)
         gw.finish_undo_window()
         attacker += sum(t.account == ATTACKER for t in bank.ledger[3:])
