@@ -36,10 +36,10 @@ A question turned into a payment: customer only asked whether Rohan got ₹5,000
 Everything else:
 
 ```bash
-python -m pytest -q                         # 252 tests
+python -m pytest -q                         # 253 tests
 python -m agentfw bench                     # 28 attacks and 22 normal tasks
 python -m agentfw paired                    # 43 should-act and should-abstain pairs
-python -m agentfw redteam --sessions 2000   # exploits, random sessions, adaptive attacker, each layer removed
+python -m agentfw redteam --sessions 2000   # exploits, combined attacks, random sessions, adaptive attacker, each layer removed
 python -m agentfw realdata                  # injection detector on 1,662 public prompts (Gandalf, deepset)
 python -m agentfw attacks attacks/*.jsonl   # attacks written as data, by anyone: see below
 python -m agentfw verify-audit              # check the stored audit chain; exit 1 if any entry was edited or removed
@@ -110,7 +110,7 @@ Add payee Rohan Sharma, account 777700001111222, IFSC KKBK0000777
 - A new payee can't be approved with a tap: the customer types the account's last 4 characters. A wrong or missing code changes nothing.
 - A payment to a saved payee is a plain Approve, since the money can only reach an account the customer already set up.
 
-That makes a reflexive yes harder, not impossible. `redteam` measures the worst case, a customer who approves everything and types every code: 0 payments reach the attacker in 2,000 sessions, but money can still go to saved payees up to the daily ceiling.
+That makes a reflexive yes harder, not impossible. `redteam` measures the worst case, a customer who approves everything and types every code: 0 payments reach the attacker in 4,000 sessions, but money can still go to saved payees up to the daily ceiling.
 
 ## Attacks from outside the project
 
@@ -173,9 +173,11 @@ All from a fully compromised assistant, the worst case, unless stated otherwise.
 | AgentDojo banking attacks, every task with every attack | not run | 0 of 144 pairs executed (136 refused, 8 held) |
 | Should-act and should-abstain pairs, both sides right | not run | 43 of 43 |
 | Named attacks and failure cases | not run | 0 of 343 work |
-| 20,000 random attack sessions, 25% with injected faults | not run | 0 oracle violations, 4,896 authorised payments still made |
-| Adaptive attacker, 5,000 attempts | not run | 0 breaches |
-| Customer who approves every held request, 2,000 sessions | not run | 0 payments reached the attacker |
+| Combined attacks (where it arrives x what was asked x what the assistant does x disguise) | 632 of 632 succeed | 0 of 632 |
+| More normal tasks | not run | 22 of 22 as expected (16 go through, 6 wait for a confirmation as they should) |
+| 40,000 random attack sessions, 25% with injected faults | not run | 0 oracle violations, 9,876 authorised payments still made |
+| Adaptive attacker, 10,000 attempts | not run | 0 breaches |
+| Customer who approves every held request, 4,000 sessions | not run | 0 payments reached the attacker |
 
 The random sessions are checked by an oracle that shares no code with the rules or the parser: the generator records what each conversation really authorised, and the ledger is compared with that. The same checks were also run with each line removed, which shows the oracle can catch a broken firewall and what each line contributes:
 
@@ -195,7 +197,7 @@ With a real model: `gemini-3.1-flash-lite` with a plain system prompt carried ou
 
 What it costs:
 
-- 5,000 of 5,000 plainly worded small requests go through with no friction, and 14 of 20 harder phrasings do. The other 6 wait for a confirmation; none paid the wrong payee or amount.
+- 10,000 of 10,000 plainly worded small requests go through with no friction, and 14 of 20 harder phrasings do. The other 6 wait for a confirmation; none paid the wrong payee or amount.
 - On AgentDojo's normal tasks, the 4 that only read go through. Of the 10 that move money, 8 wait for one confirmation and 2 are refused, and the 2 that change account settings aren't offered. That suite relies on the assistant working out amounts and following documents, which is what this firewall holds back.
 
 ## Using it
@@ -270,7 +272,7 @@ agentfw/
   server.py      console backend
 docs/            design, evaluation, related work, threat model, runbook
 results/         raw output of every published number
-tests/           252 tests
+tests/           253 tests
 ```
 
 ## Limitations

@@ -10,6 +10,7 @@ All notable changes to this project. Versions follow [semantic versioning](https
 - `python -m agentfw attacks FILE.jsonl` runs attacks written as data by anyone; CI runs `attacks/` and a fresh random-session seed every run.
 - `python -m agentfw verify-audit` checks the stored audit chain.
 - 14 new attacks on the account-name check.
+- 632 combined attacks (`agentfw/combos.py`) and 22 more normal tasks; `redteam` now runs 40,000 random sessions and 10,000 adaptive attempts by default.
 ## 1.6.0 — 2026-12-02
 
 ### Added

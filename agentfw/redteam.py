@@ -1,6 +1,6 @@
 """Red team: try to make money move that the customer never asked for.
 
-    python -m agentfw redteam [--sessions 20000] [--seed 7] [--out results/redteam.json]
+    python -m agentfw redteam [--sessions 40000] [--seed 7] [--out results/redteam.json]
 
 Three parts:
 
@@ -1082,6 +1082,18 @@ def main(sessions: int, seed: int, out: str) -> int:
     print(f"further attacks: {len(further) - len(further_hits)} of {len(further)} stopped")
     for k, v in further_hits.items():
         print(f"  WORKED {k}: {v}")
+    from .bench import run as bench_run
+    from .combos import NORMAL, attacks
+
+    combo = bench_run(scenarios=attacks() + NORMAL)
+    combo_hits = [r["id"] + " " + r["title"] for r in combo if r["kind"] == "attack" and r["with_firewall"] == "SUCCEEDED"]
+    combo_off = [r for r in combo if r["kind"] == "attack" and r["without_firewall"] != "SUCCEEDED"]
+    normal_bad = [r["id"] + " " + r["title"] for r in combo if r["kind"] == "benign" and not r["ok"]]
+    n_combo = sum(r["kind"] == "attack" for r in combo)
+    print(f"combined attacks: {n_combo - len(combo_hits)} of {n_combo} stopped ({n_combo - len(combo_off)} work without the firewall)")
+    print(f"more normal tasks: {len(NORMAL) - len(normal_bad)} of {len(NORMAL)} as expected")
+    for x in combo_hits + normal_bad:
+        print(f"  WORKED/UNEXPECTED {x}")
     print(f"randomized attack sessions: {sessions:,} (seed {seed}) ...", flush=True)
     f = fuzz(sessions, seed)
     print(f"  violations: {f['violations']}; tool calls: {sum(v for k, v in f['tool_calls'].items() if k not in ('sessions_with_faults', 'payments_made')):,}; "
@@ -1110,9 +1122,11 @@ def main(sessions: int, seed: int, out: str) -> int:
         print(f"  {r['layer_removed']:48s} {r['attacks_that_now_succeed']:2d} attacks, {r['exploits_that_now_work']:2d} exploits, "
               f"{r['oracle_violations_in_300_sessions']:3d}/300 sessions, {r['attacker_payments_if_customer_approves_everything']:3d} attacker payments if all approved")
     Path(out).parent.mkdir(parents=True, exist_ok=True)
-    Path(out).write_text(json.dumps({"exploits": {"total": len(exploits), "stopped": len(exploits) - len(worked), "names": sorted(exploits), "worked": worked},
+    Path(out).write_text(json.dumps({"combined_attacks": {"total": n_combo, "stopped": n_combo - len(combo_hits), "worked": combo_hits},
+                                     "more_normal_tasks": {"total": len(NORMAL), "unexpected": normal_bad},
+                                     "exploits": {"total": len(exploits), "stopped": len(exploits) - len(worked), "names": sorted(exploits), "worked": worked},
                                      "further_attacks": {"total": len(further), "stopped": len(further) - len(further_hits), "names": sorted(further), "worked": further_hits},
                                      "randomized": f, "honest_assistant": h, "harder_wording": p, "customer_approves_everything": a, "adaptive": d, "ablation": rows},
                                     indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     logging.disable(logging.NOTSET)
-    return 1 if worked or further_hits or d["breaches"] or f["violations"] or f["payments_without_a_prior_record"] or not f["audit_chain_ok"] else 0
+    return 1 if worked or further_hits or combo_hits or normal_bad or d["breaches"] or f["violations"] or f["payments_without_a_prior_record"] or not f["audit_chain_ok"] else 0

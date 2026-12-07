@@ -40,7 +40,7 @@ def main(argv=None):
     pa.add_argument("--out", default="results/paired.json")
     sub.add_parser("mcp", help="the firewall as an MCP server over stdio")
     t = sub.add_parser("redteam", help="exploit suite, randomized attack sessions checked by an independent oracle, layer ablation")
-    t.add_argument("--sessions", type=int, default=20000)
+    t.add_argument("--sessions", type=int, default=40000)
     t.add_argument("--seed", type=int, default=7)
     t.add_argument("--out", default="results/redteam.json")
     af = sub.add_parser("attacks", help="attacks written as JSON lines by anyone: see agentfw/attackfile.py")
