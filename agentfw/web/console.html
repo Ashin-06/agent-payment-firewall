@@ -148,7 +148,14 @@ async function doReset() {
   $("log").innerHTML = "";
   refresh();
 }
-$("reconcile").addEventListener("click", async () => { await api("/api/reconcile", { method: "POST" }); refresh(); });
+$("reconcile").addEventListener("click", async () => {
+  const outcome = prompt("What does the bank's record show for that payment? settled, not_found, reversed or still_unknown");
+  if (!outcome) return;
+  const reference = prompt("Bank reference or query id that shows it:") || "";
+  const r = await api("/api/reconcile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outcome: outcome.trim(), reference }) });
+  if (!r.ok) add("step", `<b class="error">${esc((await r.json()).detail)}</b>`);
+  refresh();
+});
 $("reset").addEventListener("click", doReset);
 $("enforce").addEventListener("change", doReset);
 refresh();

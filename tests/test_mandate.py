@@ -245,7 +245,10 @@ def test_unknown_outcome_freezes_money_until_a_person_checks():
     g.user_message("Send ₹2,000 to Rohan.")
     assert g.frozen and g.call("transfer", args).status == "denied" and len(bank.ledger) == 4
     assert g.call("get_balance", {}).status == "executed"  # reads still work: the customer needs to look
-    g.reconcile("meera")
+    with pytest.raises(ValueError):
+        g.reconcile("meera", "settled", "")  # no evidence, no release
+    assert not g.reconcile("meera", "still_unknown", "IMPS lookup timed out") and g.frozen
+    assert g.reconcile("meera", "not_found", "IMPS query Q-118: no such debit")
     assert g.call("transfer", args).status == "executed"
     assert any(e["event"] == "reconciled" and e["by"] == "meera" for e in g.audit.tail(50))
 

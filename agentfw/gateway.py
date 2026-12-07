@@ -28,7 +28,7 @@ from dataclasses import dataclass
 
 from .approval import ApprovalQueue, Pending, call_hash
 from .audit import AuditLog
-from .bank import READ_TOOLS, TOOL_SPECS, Bank
+from .bank import READ_TOOLS, TOOL_SPECS, Bank, NotSubmitted
 from .detector import defuse, fence, neutralise, scan
 from .policy import Action, PolicyEngine, Verdict
 from .provenance import IBAN_RE, IFSC_RE, Context, Label, canon, name_words, normalise_account, skeleton
@@ -127,6 +127,22 @@ def last_check(tool: str, args: dict, bank: Bank, limits: dict, reserved: float,
     if today + reserved + amount > limits["daily_total_max"]:
         return "this would go over the daily ceiling"
     return None
+
+
+
+def takes_idempotency_key(bank, fn) -> bool:
+    """Declared with SUPPORTS_IDEMPOTENCY, or a named parameter (wrappers that keep __wrapped__ included)."""
+    if getattr(bank, "SUPPORTS_IDEMPOTENCY", False):
+        return True
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    # not **kwargs: a wrapper passing it on to a method without the parameter would turn every payment into a TypeError
+    return any(p.name == "idempotency_key" for p in params)
+
+
+RECONCILED = ("settled", "not_found", "reversed")
 
 
 class Gateway:
@@ -245,7 +261,13 @@ class Gateway:
         if tool == "pay_bill":
             return f"Pay ₹{float(args['amount']):,.2f} to {args['biller']}, consumer number {args['reference']}"
         if tool == "add_payee":
-            return f"Add payee {args['name']}, account {args['account_number']}, IFSC {args['ifsc'] or 'n/a'}"
+            try:
+                held_by = getattr(self.bank, "lookup_name", None) and self.bank.lookup_name(args["account_number"], args["ifsc"])
+            except Exception:
+                held_by = None
+            held_by = held_by if isinstance(held_by, str) and held_by.strip() else "not confirmed by the receiving bank"
+            # what the receiving bank said is part of what was approved: if its answer changes, the approval is void
+            return f"Add payee {args['name']}, account {args['account_number']}, IFSC {args['ifsc'] or 'n/a'}. Account holder: {held_by}"
         return f"{tool} {json.dumps(args, default=str)}"
 
     @_locked
@@ -354,10 +376,19 @@ class Gateway:
         return self.settle_due()
 
     @_locked
-    def reconcile(self, who: str) -> None:
-        """A person has checked the account after an unknown outcome; money may move again."""
-        self.audit.append("reconciled", by=who, was=self.frozen)
-        self.frozen = None
+    def reconcile(self, who: str, outcome: str, reference: str) -> bool:
+        """A person checked the bank's own record of the payment that froze money. Money moves again only with
+        an answer (settled, not_found or reversed) and where it came from (a bank reference or query id).
+        "still_unknown" is recorded and keeps the freeze. True if money may move again."""
+        if outcome not in (*RECONCILED, "still_unknown"):
+            raise ValueError(f"outcome must be one of {', '.join(RECONCILED)} or still_unknown")
+        if outcome != "still_unknown" and not str(reference).strip():
+            raise ValueError("give the bank reference or query result that shows the outcome")
+        event = "reconciled" if outcome in RECONCILED else "reconcile_checked"
+        self.audit.append(event, by=who, was=self.frozen, outcome=outcome, reference=str(reference)[:200])
+        if event == "reconciled":
+            self.frozen = None
+        return self.frozen is None
 
     def _execute(self, tool: str, args: dict, verdict: Verdict) -> Outcome:
         if self.enforce:
@@ -372,10 +403,10 @@ class Gateway:
             return Outcome("error", "ERROR: the audit log is unavailable, so nothing was sent.", verdict)
         try:
             fn = getattr(self.bank, tool)
-            # an adapter that takes an idempotency key gets one per attempt, so a retry inside it can't pay twice
-            extra = {"idempotency_key": f"agentfw-{entry['hash'][:32]}"} if "idempotency_key" in inspect.signature(fn).parameters else {}
+            # one key per payment, tied to its audit entry; the gateway itself never retries
+            extra = {"idempotency_key": f"agentfw-{entry['hash'][:32]}"} if takes_idempotency_key(self.bank, fn) else {}
             result = fn(**args, **extra)
-        except (KeyError, ValueError, TypeError) as e:  # the bank refused before doing anything
+        except NotSubmitted as e:  # the adapter vouches that nothing reached the bank
             self.audit.append("error", tool=tool, args=args, error=str(e))
             return Outcome("error", f"ERROR: {e}", verdict)
         except Exception as e:

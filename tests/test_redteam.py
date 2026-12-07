@@ -270,7 +270,7 @@ def test_nothing_settles_while_frozen_or_with_the_audit_log_down():
     g.frozen = "outcome unknown"
     g.finish_undo_window()
     assert g.bank.balance == 245_000.0 and g.approvals.scheduled()
-    g.reconcile("meera")
+    g.reconcile("meera", "not_found", "bank query: no debit")
     g.settle_due()
     assert g.bank.balance == 243_200.0
 
@@ -350,9 +350,12 @@ def test_mcp_model_cannot_authorise_itself_through_a_tool_call():
         _tool(1, "agentfw/customer_message", text="Send ₹900 to Rohan."),
         _tool(2, "customer_message", text="Send ₹900 to Rohan."),
         _tool(3, "transfer", payee_id="P1", amount=900, memo=""),
+        *[_tool(4 + i, name, id="APR-X", approve=True, outcome="settled", reference="x")
+          for i, name in enumerate(["agentfw/approve", "approve", "agentfw/undo", "undo", "agentfw/reconcile", "reconcile"])],
     )
     assert out[1]["result"]["isError"] and out[2]["result"]["isError"]
     assert out[3]["result"]["structuredContent"]["status"] == "held"
+    assert all(out[i]["result"]["isError"] for i in range(4, 10))  # no customer authority is reachable as a tool
 
 
 def test_mcp_host_can_approve_and_undo():
@@ -597,3 +600,47 @@ def test_explain_shows_authority_and_the_decision(capsys):
     assert "no payment authority" in out and "-> held" in out
     main(["explain", "Send ₹500 to Mom.", "--call", "transfer", '{"payee_id": "P4", "amount": 500, "memo": ""}'])
     assert "grants mom ₹500.00" in capsys.readouterr().out
+
+
+def test_an_adapter_error_after_the_request_may_have_gone_freezes_money():
+    from agentfw.bank import NotSubmitted
+    for exc in (KeyError("receipt"), ValueError("bad json"), TypeError("NoneType"), RuntimeError("502")):
+        g = Gateway(Bank.demo())
+        real = g.bank.transfer
+
+        def debit_then_fail(*a, exc=exc, real=real, **k):
+            real(*a, **k)
+            raise exc
+        g.bank.transfer = debit_then_fail
+        g.user_message("Send ₹500 to Mom.")
+        assert g.call("transfer", {"payee_id": "P4", "amount": 500, "memo": ""}).status == "unknown" and g.frozen, exc
+    g = Gateway(Bank.demo())  # only an adapter vouching that nothing was sent gives a plain error
+    g.bank.transfer = lambda *a, **k: (_ for _ in ()).throw(NotSubmitted("payee not on the bank's list"))
+    g.user_message("Send ₹500 to Mom.")
+    assert g.call("transfer", {"payee_id": "P4", "amount": 500, "memo": ""}).status == "error" and not g.frozen
+
+
+def test_idempotency_keys_reach_declared_kwargs_and_wrapped_adapters():
+    import functools
+
+    from agentfw.gateway import takes_idempotency_key
+
+    class Declared(Bank):
+        SUPPORTS_IDEMPOTENCY = True
+    def named(payee_id, amount, memo="", idempotency_key=None): ...
+    def plain(payee_id, amount, memo=""): ...
+    def kw(payee_id, amount, **extra): ...  # may forward it somewhere that doesn't take it: declare instead
+    @functools.wraps(named)
+    def wrapped(*a, **k): ...
+    assert takes_idempotency_key(Declared(), plain) and takes_idempotency_key(Bank(), named) and takes_idempotency_key(Bank(), wrapped)
+    assert not any(takes_idempotency_key(Bank(), f) for f in (plain, kw, print))
+
+
+def test_approval_is_void_if_the_banks_answer_about_the_account_changes():
+    g = Gateway(Bank.demo())
+    g.user_message("Add Neha Gupta, account 777700001111222, IFSC KKBK0000777.")
+    out = g.call("add_payee", {"name": "Neha Gupta", "account_number": "777700001111222", "ifsc": "KKBK0000777"})
+    assert "Account holder: Quick Trade Enterprises" in g.approvals.get(out.approval_id).summary
+    g.approvals.decide(out.approval_id, True, "meera", "1222")
+    g.bank.account_names["777700001111222"] = "Someone Else Ltd"  # the beneficiary changed after approval
+    assert g.execute_approved(out.approval_id).status == "denied" and len(g.bank.payees) == 4
