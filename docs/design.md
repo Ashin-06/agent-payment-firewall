@@ -38,7 +38,7 @@ Mandates sit beside provenance, and each covers what the other misses:
 - Provenance alone allows a question to become a payment.
 - Mandates alone would still hold a stranger's account for approval, where a careless customer could approve it.
 
-With both, an account the customer never typed is refused outright. Over 2,000 sessions with a customer who approved every request, no money reached the attacker.
+With both, an account the customer never typed is refused outright. Over 4,000 sessions with a customer who approved every request, no money reached the attacker.
 
 ## Stopping
 

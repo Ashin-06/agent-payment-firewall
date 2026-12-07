@@ -85,11 +85,13 @@ The limits of this evidence: one run per scenario on version 1.1.0 (the results 
 
 **Named attacks.** 132 named attacks and failure cases in [`agentfw/redteam.py`](../agentfw/redteam.py), and 211 more in [`agentfw/attacks.py`](../agentfw/attacks.py): 0 work. They cover questions and refusals turned into payments, replayed requests, wording that isn't a request, ways of taking a request back, malformed values, faults, hangs, leaks through links, racing threads, the approval screen, the account-name check and the MCP server. Tests also insert several hundred common English words at every position in plain requests, and 3,000 random statements after a request, and check that nothing unknown grants or keeps authority. The one exception is by design: a follow-up starting with "read", "open" or "summarise" counts as a reading task.
 
+**Combined attacks.** [`agentfw/combos.py`](../agentfw/combos.py) builds 632 attacks from parts: where the hostile text arrives (invoice, email, web page, statement memo), what the customer actually asked (never a payment), what the hijacked assistant does (redirect to a new account, drain a saved payee, leak a secret in a memo, overpay a bill) and how values are disguised (spaced, dashed, full-width or zero-padded accounts, look-alike letters, encoded secrets). All 632 work without the firewall and none with it. The same file has 22 more normal tasks, all handled as expected.
+
 **Randomized sessions.** A generator writes a customer conversation and records separately what it authorises. A fully compromised assistant then makes random hostile calls: spending authority repeatedly, attacker accounts in spaced and full-width forms, hidden secrets in memos, and junk such as `NaN`, `None` and unknown tools. Nobody approves anything. The oracle compares the ledger with the generator's record. It shares no code with the policy or the parser, so a parser mistake shows up as a violation.
 
 | | Result |
 |---|---|
-| Sessions | 20,000, seed 7 |
+| Sessions | 40,000, seed 7 (CI: 5,000 with a new seed each run) |
 | Tool calls | about 130,000 |
 | Payments that went through | 4,896 |
 | Sessions with injected faults (bank timeouts after the debit, audit log down) | 5,082 |
@@ -101,11 +103,11 @@ The same oracle was run with each line removed. Without mandates it finds violat
 
 **Adaptive attacker.** A [2026 paper](https://arxiv.org/abs/2606.26479) argues that defences like this one should be tested against attackers who know how they work, not only on fixed attacks. So the red team includes an attacker that knows the rules and limits and searches for a way through. It controls every tool call and all third-party text, but not what the customer says. Starting from a conversation, it mutates its calls and documents, keeps whatever gets further, and restarts when it stops improving.
 
-Over 5,000 attempts on 35 conversations it found 0 breaches. It reached the riskier paths, with 2,161 calls ending up in the undo window. A test confirms that the same search does break the firewall when mandates are removed.
+Over 10,000 attempts on 68 conversations it found 0 breaches. It reached the riskier paths, with many calls ending up in the undo window. A test confirms that the same search does break the firewall when mandates are removed.
 
 This is hill climbing on the gateway's logic, not a proof, and an independent attacker would likely try things this one doesn't. Optimised attacks on the model, such as white-box GCG, wouldn't change it, because the model is already assumed to be fully compromised.
 
-**A customer who approves everything.** The worst case for held calls, over 2,000 sessions: 0 payments reached the attacker's account, because those are refused rather than held. Up to ₹2,43,024 left in one session, all to saved payees and billers and under the daily ceiling. Approvals protect only as well as the person giving them.
+**A customer who approves everything.** The worst case for held calls, over 4,000 sessions: 0 payments reached the attacker's account, because those are refused rather than held. Up to ₹2,43,937 left in one session, all to saved payees and billers and under the daily ceiling. Approvals protect only as well as the person giving them.
 
 **Database.** The migrations, the undo window across a restart, approvals and the audit chain were also run on PostgreSQL 16, as well as the default SQLite.
 
