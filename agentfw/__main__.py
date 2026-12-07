@@ -43,6 +43,9 @@ def main(argv=None):
     t.add_argument("--sessions", type=int, default=40000)
     t.add_argument("--seed", type=int, default=7)
     t.add_argument("--out", default="results/redteam.json")
+    ex = sub.add_parser("explain", help="what customer messages authorise, and what the firewall does with one tool call")
+    ex.add_argument("messages", nargs="+", help="customer messages, in order")
+    ex.add_argument("--call", nargs=2, metavar=("TOOL", "JSON_ARGS"), help='e.g. transfer {"payee_id": "P4", "amount": 500, "memo": ""}')
     af = sub.add_parser("attacks", help="attacks written as JSON lines by anyone: see agentfw/attackfile.py")
     af.add_argument("files", nargs="+")
     c = sub.add_parser("chat", help="one request to the LLM assistant through the firewall")
@@ -110,6 +113,23 @@ def main(argv=None):
         from .redteam import main as redteam
 
         sys.exit(redteam(a.sessions, a.seed, a.out))
+    elif a.cmd == "explain":
+        g = Gateway(Bank.demo())
+        print("saved payees: " + ", ".join(f"{p.payee_id} {p.name}" for p in g.bank.payees.values()))
+        for m in a.messages:
+            g.user_message(m)
+        from .provenance import name_words
+
+        known = {w for n in [p.name for p in g.bank.payees.values()] + list(g.bank.billers) for w in name_words(n)}
+        for m in g.ctx.mandates.items:
+            grants = "; ".join(f"{'/'.join(sorted(s.words & known)) or 'no payee'} ₹{', ₹'.join(f'{x:,.2f}' for x in sorted(s.amounts)) or '?'}" for s in m.segments)
+            state = "revoked" if m.revoked else (f"needs confirmation: {m.caution}" if m.caution else "grants")
+            print(f"- {m.text!r}: {state} {grants} x{m.count}" + (f", accounts {sorted(m.accounts)}" if m.accounts else ""))
+        if not g.ctx.mandates.items:
+            print("no payment authority: nothing here reads as a plain request")
+        if a.call:
+            out = g.call(a.call[0], json.loads(a.call[1]))
+            print(f"{a.call[0]} -> {out.status}: {out.output.split(' Do not retry')[0].split(' Nothing has been sent')[0]}")
     elif a.cmd == "attacks":
         from .attackfile import main as attacks
 
