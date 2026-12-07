@@ -9,7 +9,9 @@ with the customer; the account itself and the conversation's provenance labels a
 from __future__ import annotations
 
 import logging
+import os
 import re
+import socket
 import threading
 import time
 from pathlib import Path
@@ -17,6 +19,8 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from . import db, ops
 from .agent import make_agent, provider
@@ -45,8 +49,37 @@ def customer(ident: dict) -> str:
     return ident["user"]  # one API key user is one customer; "" is the open demo
 
 
+REPLICA = os.environ.get("AGENTFW_REPLICA_ID") or socket.gethostname()  # stable, so a restart keeps its own leases
+LEASE_S = int(os.environ.get("AGENTFW_LEASE_SECONDS", "900"))
+
+
+def _claim(cust: str) -> bool:
+    """Hold this customer's lease, so only one replica has their conversation. Mandates live in memory: two replicas
+    each holding one could both spend it. True if this replica just took the customer over and must start afresh.
+    Starting afresh loses mandates, which only means more holds, never fewer."""
+    now = int(time.time())
+    busy = HTTPException(409, "this customer is being served by another replica; route requests by API key, or retry later")
+    with store.begin() as c:
+        row = c.execute(text("SELECT replica, expires_at FROM customer_leases WHERE customer = :c"), {"c": cust}).first()
+        if row is not None:
+            if row[0] != REPLICA and row[1] > now:
+                raise busy
+            if c.execute(text("UPDATE customer_leases SET replica = :r, expires_at = :e WHERE customer = :c "
+                              "AND (replica = :r OR expires_at <= :now)"),
+                         {"r": REPLICA, "e": now + LEASE_S, "c": cust, "now": now}).rowcount != 1:
+                raise busy  # another replica took it in between
+            return row[0] != REPLICA
+    try:
+        with store.begin() as c:
+            c.execute(text("INSERT INTO customer_leases (customer, replica, expires_at) VALUES (:c, :r, :e)"),
+                      {"c": cust, "r": REPLICA, "e": now + LEASE_S})
+    except IntegrityError:
+        raise busy from None
+    return True
+
+
 def session(cust: str) -> dict:
-    if cust not in sessions:
+    if _claim(cust) or cust not in sessions:
         reset(cust)
         sessions[cust]["gw"].frozen = sessions[cust]["gw"].audit.unresolved()  # a restart must not clear a freeze
     return sessions[cust]

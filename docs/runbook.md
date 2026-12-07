@@ -23,10 +23,14 @@ required is missing. Terminate TLS in front of it.
 For more than one replica, use Postgres (`AGENTFW_DATABASE_URL=postgresql://user:pass@host/db`)
 and give every replica the same audit key. Each customer (an API key's `user`) gets their own gateway;
 approvals, scheduled payments, audit entries and freezes are stored under that customer. The
-conversation and the demo account are in the replica's memory, so route each customer to one
-replica (sticky on the API key). Rows from before migration 004 belong to customer `''` (the open
-demo): decide or let lapse any open approvals before upgrading. An unreconciled freeze from before
-the upgrade freezes every customer until each reconciles.
+conversation and the demo account are in the replica's memory, so each customer is leased to one
+replica (`customer_leases`, migration 005). Another replica answers 409 for that customer until the
+lease lapses (`AGENTFW_LEASE_SECONDS`, default 900), then takes over with a fresh conversation.
+Route by API key so this rarely happens. The replica id is `AGENTFW_REPLICA_ID` or the hostname, so
+a restarted replica keeps its leases; give each replica a distinct one. Rows from before migration
+004 belong to customer `''` (the open demo): decide or let lapse any open approvals before upgrading.
+An unreconciled freeze from before the upgrade freezes every customer until an operator checks the
+bank and runs `python -m agentfw reconcile --outcome settled|not_found|reversed --reference <bank ref> --by <name>`.
 
 Without Docker: `pip install -r requirements.lock && pip install -e .`, then `agentfw serve`.
 

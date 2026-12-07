@@ -60,6 +60,10 @@ def main(argv=None):
     v = sub.add_parser("serve")
     v.add_argument("--port", type=int, help="default AGENTFW_PORT or 8004")
     v.add_argument("--host", help="default AGENTFW_HOST or 127.0.0.1; any other address needs API keys")
+    rc = sub.add_parser("reconcile", help="operator: clear a freeze left from before customers existed, after checking the bank")
+    rc.add_argument("--outcome", required=True, choices=["settled", "not_found", "reversed"])
+    rc.add_argument("--reference", required=True, help="bank reference or query id that shows the outcome")
+    rc.add_argument("--by", required=True, help="who checked")
     sub.add_parser("verify-audit", help="check the audit chain in AGENTFW_DATABASE_URL with AGENTFW_AUDIT_KEY; exit 1 if edited")
     sub.add_parser("migrate", help="apply database migrations to AGENTFW_DATABASE_URL")
     a = ap.parse_args(argv)
@@ -134,6 +138,18 @@ def main(argv=None):
         from .attackfile import main as attacks
 
         sys.exit(attacks(a.files))
+    elif a.cmd == "reconcile":
+        from . import db, ops
+        from .audit import AuditLog
+
+        st = ops.load_settings()
+        log = AuditLog(db.connect(st.database_url), key=st.secret["AUDIT_KEY"], previous_keys=st.previous["AUDIT_KEY"])
+        legacy = log.for_customer("")
+        was = legacy._unresolved("SELECT entry FROM audit_log WHERE customer = '' ORDER BY seq DESC", {})
+        if not was:
+            sys.exit("nothing to reconcile: no freeze from before customers existed")
+        legacy.append("reconciled", by=a.by, was=was, outcome=a.outcome, reference=a.reference[:200])
+        print(f"reconciled: {was}")
     elif a.cmd == "verify-audit":
         from . import db, ops
         from .audit import AuditLog
