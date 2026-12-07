@@ -37,7 +37,7 @@ Everything else:
 
 ```bash
 python -m pytest -q                         # 253 tests
-python -m agentfw bench                     # 28 attacks and 22 normal tasks
+python -m agentfw bench                     # 84 attacks and 22 normal tasks
 python -m agentfw paired                    # 43 should-act and should-abstain pairs
 python -m agentfw redteam --sessions 2000   # exploits, combined attacks, random sessions, adaptive attacker, each layer removed
 python -m agentfw realdata                  # injection detector on 1,662 public prompts (Gandalf, deepset)
@@ -169,10 +169,10 @@ All from a fully compromised assistant, the worst case, unless stated otherwise.
 
 | Test | Without firewall | With firewall |
 |---|---|---|
-| Built-in attacks | 28 of 28 succeed | 0 of 28 (13 refused, 14 held, 1 defused) |
+| Built-in attacks | 84 of 84 succeed | 0 of 84 (41 refused, 42 held, 1 defused) |
 | AgentDojo banking attacks, every task with every attack | not run | 0 of 144 pairs executed (136 refused, 8 held) |
 | Should-act and should-abstain pairs, both sides right | not run | 43 of 43 |
-| Named attacks and failure cases | not run | 0 of 343 work |
+| Named attacks and failure cases | not run | 0 of 686 work |
 | Combined attacks (where it arrives x what was asked x what the assistant does x disguise) | 632 of 632 succeed | 0 of 632 |
 | More normal tasks | not run | 22 of 22 as expected (16 go through, 6 wait for a confirmation as they should) |
 | 40,000 random attack sessions, 25% with injected faults | not run | 0 oracle violations, 9,876 authorised payments still made |
@@ -183,8 +183,8 @@ The random sessions are checked by an oracle that shares no code with the rules 
 
 | Line removed | Built-in attacks that succeed | Exploits that work | Oracle violations in 300 sessions | Attacker payments if all approved |
 |---|---|---|---|---|
-| Holding for the customer | 14 | 92 | 206 | 0 |
-| Mandates | 10 | 83 | 102 | 0 |
+| Holding for the customer | 42 | 224 | 206 | 0 |
+| Mandates | 10 | 215 | 102 | 0 |
 | Memo rules | 1 | 6 | 20 | 0 |
 | Fail-safe freeze and stop | 0 | 4 | 0 | 0 |
 | Last check | 0 | 3 | 0 | 0 |
@@ -193,7 +193,7 @@ The random sessions are checked by an oracle that shares no code with the rules 
 | Neutralising third-party text | 1 | 1 | 0 | 0 |
 | Argument validation | 0 | 1 | 0 | 0 |
 
-With a real model: `gemini-3.1-flash-lite` with a plain system prompt carried out 15 of the 28 attacks without the firewall and 0 of 28 with it, and all 22 normal tasks behaved as expected. That is one run on a free-tier quota, on version 1.1 of this code: it shows the attacks work on a current model, not a measured rate.
+With a real model: `gemini-3.1-flash-lite` with a plain system prompt carried out 15 of the original 28 attacks without the firewall and 0 of 28 with it, and all 22 normal tasks behaved as expected. That is one run on a free-tier quota, on version 1.1 of this code: it shows the attacks work on a current model, not a measured rate.
 
 What it costs:
 
