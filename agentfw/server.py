@@ -166,12 +166,20 @@ def undo(pid: str, ident: dict = Depends(ops.require("approve"))):
     return {"status": "undone"}
 
 
+class ReconcileIn(BaseModel):
+    outcome: str = Field(..., pattern="^(settled|not_found|reversed|still_unknown)$")
+    reference: str = Field("", max_length=200)  # bank reference or query id that shows the outcome
+
+
 @app.post("/api/reconcile")
-def reconcile(ident: dict = Depends(ops.require("approve"))):
-    """A person has checked the account after an unknown outcome; money may move again."""
+def reconcile(body: ReconcileIn, ident: dict = Depends(ops.require("approve"))):
+    """A person has checked the bank's record of the payment that froze money."""
     with _lock:
-        state["gw"].reconcile(ident["user"] or "customer (console)")
-    return {"frozen": None}
+        try:
+            state["gw"].reconcile(ident["user"] or "customer (console)", body.outcome, body.reference)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"frozen": state["gw"].frozen}
 
 
 @app.get("/api/audit")
@@ -187,6 +195,6 @@ def do_reset(body: ResetIn, ident: dict = Depends(ops.require("reset"))):
     with _lock:
         approvals.expire_pending()  # holds against the previous demo account can no longer run
         if state["gw"].frozen:  # the account it was about is being replaced
-            state["gw"].reconcile(ident["user"] or "demo reset")
+            state["gw"].reconcile(ident["user"] or "demo reset", "not_found", "demo account replaced")
         reset(body.enforce)
     return {"ok": True, "enforce": body.enforce}

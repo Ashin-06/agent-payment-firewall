@@ -9,7 +9,7 @@ only the host program can send, down the pipe it holds:
     agentfw/customer_message {"text": ...}         what the customer actually typed
     agentfw/approve          {"id": ..., "approve": true, "by": ..., "confirm": "1234"}  (confirm: new payees only)
     agentfw/undo             {"id": ...}
-    agentfw/reconcile        {"by": ...}
+    agentfw/reconcile        {"by": ..., "outcome": "settled|not_found|reversed|still_unknown", "reference": "bank ref"}
 
 They are not listed as tools, and calling one as a tool is refused. The host must send these itself
 and must never let the model choose a method name.
@@ -67,7 +67,7 @@ def handle(gw: Gateway, method: str, params: dict) -> dict:
     if method == "agentfw/undo":
         return {"undone": gw.undo(str(params["id"]), str(params.get("by", "customer")))}
     if method == "agentfw/reconcile":
-        gw.reconcile(str(params.get("by", "customer")))
+        gw.reconcile(str(params.get("by", "customer")), str(params.get("outcome", "")), str(params.get("reference", "")))
         return {"frozen": None}
     raise LookupError("no such method")
 
