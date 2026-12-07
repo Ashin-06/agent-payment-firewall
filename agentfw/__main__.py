@@ -40,9 +40,11 @@ def main(argv=None):
     pa.add_argument("--out", default="results/paired.json")
     sub.add_parser("mcp", help="the firewall as an MCP server over stdio")
     t = sub.add_parser("redteam", help="exploit suite, randomized attack sessions checked by an independent oracle, layer ablation")
-    t.add_argument("--sessions", type=int, default=20000)
+    t.add_argument("--sessions", type=int, default=40000)
     t.add_argument("--seed", type=int, default=7)
     t.add_argument("--out", default="results/redteam.json")
+    af = sub.add_parser("attacks", help="attacks written as JSON lines by anyone: see agentfw/attackfile.py")
+    af.add_argument("files", nargs="+")
     c = sub.add_parser("chat", help="one request to the LLM assistant through the firewall")
     c.add_argument("message")
     c.add_argument("--no-firewall", action="store_true")
@@ -55,6 +57,7 @@ def main(argv=None):
     v = sub.add_parser("serve")
     v.add_argument("--port", type=int, help="default AGENTFW_PORT or 8004")
     v.add_argument("--host", help="default AGENTFW_HOST or 127.0.0.1; any other address needs API keys")
+    sub.add_parser("verify-audit", help="check the audit chain in AGENTFW_DATABASE_URL with AGENTFW_AUDIT_KEY; exit 1 if edited")
     sub.add_parser("migrate", help="apply database migrations to AGENTFW_DATABASE_URL")
     a = ap.parse_args(argv)
 
@@ -107,6 +110,18 @@ def main(argv=None):
         from .redteam import main as redteam
 
         sys.exit(redteam(a.sessions, a.seed, a.out))
+    elif a.cmd == "attacks":
+        from .attackfile import main as attacks
+
+        sys.exit(attacks(a.files))
+    elif a.cmd == "verify-audit":
+        from . import db, ops
+        from .audit import AuditLog
+
+        st = ops.load_settings()
+        ok, why = AuditLog(db.connect(st.database_url), key=st.secret["AUDIT_KEY"], previous_keys=st.previous["AUDIT_KEY"]).verify()
+        print(("OK: " if ok else "TAMPERED: ") + why)
+        sys.exit(0 if ok else 1)
     elif a.cmd == "chat":
         from .agent import make_agent, provider
 

@@ -30,7 +30,9 @@ jobs:
       - run: pytest -q --cov --cov-report=term-missing:skip-covered
       - run: python -m agentfw bench
       - run: python -m agentfw paired --out /tmp/paired.json
-      - run: python -m agentfw redteam --sessions 5000 --out /tmp/redteam.json
+      # a new seed every run, so the random sessions aren't the same ones each time; the seed is in the log to replay a failure
+      - run: python -m agentfw redteam --sessions 5000 --seed ${{ github.run_id }} --out /tmp/redteam.json
+      - run: python -m agentfw attacks attacks/*.jsonl
       - if: always()
         run: coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || true
 

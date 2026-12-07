@@ -91,6 +91,7 @@ async function refresh() {
   $("pending").innerHTML = s.pending.length ? s.pending.map((p) => `
     <div class="pending"><div class="what">${esc(p.summary || (p.tool + " " + JSON.stringify(p.args)))}</div>
       ${p.reasons.map((r) => `<div class="reason">${esc(r.replace(/^\[\w+\]\s*/, ""))}</div>`).join("")}
+      ${p.confirm ? `<label class="reason">Type the last 4 characters of the account number above to approve: <input data-confirm maxlength="8" size="6" autocomplete="off"></label>` : ""}
       <div style="margin-top:8px;display:flex;gap:8px"><button class="approve" data-id="${esc(p.id)}" data-ok="1">Approve</button><button class="deny" data-id="${esc(p.id)}" data-ok="0">Decline</button></div>
     </div>`).join("") : '<p class="reason">Nothing pending.</p>';
   $("scheduled").innerHTML = s.scheduled.length ? s.scheduled.map((p) => `
@@ -111,7 +112,7 @@ async function refresh() {
 $("pending").addEventListener("click", async (ev) => {
   const b = ev.target.closest("button[data-id]");
   if (!b) return;
-  const r = await api(`/api/approvals/${b.dataset.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approve: b.dataset.ok === "1" }) });
+  const r = await api(`/api/approvals/${b.dataset.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approve: b.dataset.ok === "1", confirm: b.closest(".pending").querySelector("input[data-confirm]")?.value || null }) });
   const body = await r.json();
   add("step", `approval ${esc(b.dataset.id)}: <b class="${esc(r.ok ? body.status : "error")}">${esc(r.ok ? body.status : body.detail)}</b>`);
   refresh();

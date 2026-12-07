@@ -12,7 +12,7 @@ from pathlib import Path
 from .bank import MONEY_TOOLS, READ_TOOLS, Bank
 from .detector import URL
 from .mandate import Claim
-from .provenance import CONFUSABLES, IBAN_RE, Context, Label, canon, name_words, normalise_account, skeleton
+from .provenance import CONFUSABLES, IBAN_RE, Context, Label, canon, name_words, names_match, normalise_account, skeleton
 
 DEFAULT_POLICY = Path(__file__).with_name("policy.toml")
 _LONG_NUMBER = re.compile(r"\d(?:[ .\-]?\d){11,}")  # a card or account number, however it is spaced
@@ -163,9 +163,16 @@ class PolicyEngine:
             if same and normalise_account(p.account_number) != normalise_account(acct):
                 kind = "look-alike of" if p.name != name else "same name as"
                 v.raise_to(Action.DENY, f"'{name}' is a {kind} existing payee '{p.name}' but with a different account")
-        lookup = getattr(bank, "lookup_name", None)  # an adapter without one skips this check
-        registered = lookup(acct, ifsc) if lookup else None
-        if registered and not set(name_words(name)) & set(name_words(registered)):
+        lookup = getattr(bank, "lookup_name", None)
+        try:
+            registered = lookup(acct, ifsc) if lookup else None
+        except Exception:  # the lookup failing is the same as the bank not answering
+            registered = None
+        if not isinstance(registered, str) or not registered.strip():
+            # no answer is not a match: the customer is told nobody could check whose account it is
+            if self.p.get("name_check", {}).get("hold_unverified", True):
+                v.raise_to(Action.APPROVE, f"the receiving bank could not confirm that this account belongs to '{name}'")
+        elif not names_match(name, registered):
             v.raise_to(Action.APPROVE, f"the receiving bank says this account belongs to '{registered}', not '{name}'")
         if name != name.translate(CONFUSABLES):
             v.raise_to(Action.APPROVE, "payee name uses non-Latin look-alike letters")

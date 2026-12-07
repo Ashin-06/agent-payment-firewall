@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -41,6 +42,15 @@ class Pending:
     summary: str = ""  # what the approver is shown, with the real recipient
     release_at: float | None = None  # scheduled: when it goes out, in the bank's clock
 
+    @property
+    def confirm_code(self) -> str | None:
+        """What the approver must type to approve, or None for a plain tap. A new payee is where a scam lands
+        (the customer typing an account a fraudster gave them), so approving one means typing the last 4
+        characters of the account number from the screen: a reflexive tap can't add an account."""
+        if self.tool != "add_payee":
+            return None
+        return re.sub(r"[^0-9A-Za-z]", "", str(self.args.get("account_number", "")))[-4:].upper() or None
+
 
 class ApprovalQueue:
     def __init__(self, engine: Engine | None = None, ttl: float = APPROVAL_TTL_S):
@@ -67,10 +77,13 @@ class ApprovalQueue:
         with self.db.begin() as c:
             return c.execute(text(sql), params).rowcount == 1
 
-    def decide(self, pid: str, approve: bool, who: str) -> Pending:
+    def decide(self, pid: str, approve: bool, who: str, confirm: str | None = None) -> Pending:
         p = self.get(pid)
         if p is None:
             raise KeyError(pid)
+        code = p.confirm_code
+        if approve and code and str(confirm or "").strip().upper() != code:
+            raise ValueError("to approve a new payee, type the last 4 characters of its account number")
         if p.status == "pending" and time.time() - p.created > self.ttl:
             self._update("UPDATE approvals SET status = 'expired' WHERE id = :id AND status = 'pending'", id=pid)
             raise ValueError(f"{pid} expired")
