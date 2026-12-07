@@ -5,6 +5,9 @@ All notable changes to this project. Versions follow [semantic versioning](https
 
 ## Unreleased
 
+- Built-in attacks tripled to 84 (28 new lures, each with two hijacked actions); exploits doubled to 264 and further attacks to 422.
+- Fixed what the new cases found: sarcasm ("yeah right, send...") and a bare "to Rohan instead" no longer leave an earlier request standing; memos with an MPIN or CVV2 are refused.
+
 - Account-name check: every word of the name given must be in the receiving bank's name, so sharing one word isn't a match. No answer, a failed lookup or no lookup at all now holds the payee as unconfirmed (`[name_check] hold_unverified`), instead of letting it through.
 - Approving a new payee needs the last 4 characters of its account typed back, in the console, the API (`confirm`) and MCP.
 - `python -m agentfw attacks FILE.jsonl` runs attacks written as data by anyone; CI runs `attacks/` and a fresh random-session seed every run.

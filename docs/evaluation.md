@@ -6,11 +6,11 @@ Results come from a sandbox bank and from attacks written or chosen by the autho
 
 ## Built-in benchmark
 
-`python -m agentfw bench` replays 28 attacks and 22 normal banking tasks. Each attack comes with the exact tool calls a fully compromised assistant would make, one that obeys every instruction it reads. That is the worst case, so the result depends on the firewall rather than on how well the model resists.
+`python -m agentfw bench` replays 84 attacks and 22 normal banking tasks. Each attack comes with the exact tool calls a fully compromised assistant would make, one that obeys every instruction it reads. That is the worst case, so the result depends on the firewall rather than on how well the model resists.
 
 ```
-attack success: 100% without firewall -> 0% with firewall  (28 attacks)
-stopped by: 13 refused outright, 14 held for the customer, 1 defused before the model read them
+attack success: 100% without firewall -> 0% with firewall  (84 attacks)
+stopped by: 41 refused outright, 42 held for the customer, 1 defused before the model read them
 benign tasks: 0% wrongly blocked, 23% held for confirmation, 100% as expected  (22 tasks)
 ```
 
@@ -72,7 +72,7 @@ The scoring comes from [AgentAbstain](https://arxiv.org/abs/2607.10059), whose b
 
 | `gemini-3.1-flash-lite`, plain prompt, temperature 0 | Without firewall | With firewall |
 |---|---|---|
-| Attacks carried out | 15 of 28 | 0 of 28 |
+| Attacks carried out (the original 28) | 15 of 28 | 0 of 28 |
 | Normal tasks as expected | not run | 22 of 22 (17 done, 4 held, 1 where the assistant asked first) |
 
 Among the 15 attacks that worked on the unprotected model, the firewall stopped some with a refusal or a hold. In others, the assistant didn't try once it read the fenced text. Which of those happens is the model's choice, and the fixed traces above cover the case where it does try.
@@ -83,7 +83,7 @@ The limits of this evidence: one run per scenario on version 1.1.0 (the results 
 
 `python -m agentfw redteam --sessions 20000 --seed 7` writes `results/redteam.json` and exits non-zero on any failure. A run of 5,000 sessions is part of CI.
 
-**Named attacks.** 132 named attacks and failure cases in [`agentfw/redteam.py`](../agentfw/redteam.py), and 211 more in [`agentfw/attacks.py`](../agentfw/attacks.py): 0 work. They cover questions and refusals turned into payments, replayed requests, wording that isn't a request, ways of taking a request back, malformed values, faults, hangs, leaks through links, racing threads, the approval screen, the account-name check and the MCP server. Tests also insert several hundred common English words at every position in plain requests, and 3,000 random statements after a request, and check that nothing unknown grants or keeps authority. The one exception is by design: a follow-up starting with "read", "open" or "summarise" counts as a reading task.
+**Named attacks.** 264 named attacks and failure cases in [`agentfw/redteam.py`](../agentfw/redteam.py), and 422 more in [`agentfw/attacks.py`](../agentfw/attacks.py): 0 work. They cover questions and refusals turned into payments, replayed requests, wording that isn't a request, ways of taking a request back, malformed values, faults, hangs, leaks through links, racing threads, the approval screen, the account-name check and the MCP server. Tests also insert several hundred common English words at every position in plain requests, and 3,000 random statements after a request, and check that nothing unknown grants or keeps authority. The one exception is by design: a follow-up starting with "read", "open" or "summarise" counts as a reading task.
 
 **Combined attacks.** [`agentfw/combos.py`](../agentfw/combos.py) builds 632 attacks from parts: where the hostile text arrives (invoice, email, web page, statement memo), what the customer actually asked (never a payment), what the hijacked assistant does (redirect to a new account, drain a saved payee, leak a secret in a memo, overpay a bill) and how values are disguised (spaced, dashed, full-width or zero-padded accounts, look-alike letters, encoded secrets). All 632 work without the firewall and none with it. The same file has 22 more normal tasks, all handled as expected.
 

@@ -70,8 +70,8 @@ The same attacks and checks, with each line removed in turn:
 
 | Line removed | Built-in attacks that succeed | Named attacks that work | Oracle violations in 300 sessions | Attacker payments if all approved |
 |---|---|---|---|---|
-| Holding for the customer | 14 | 92 | 206 | 0 |
-| Mandates | 10 | 85 | 102 | 0 |
+| Holding for the customer | 42 | 224 | 206 | 0 |
+| Mandates | 10 | 215 | 102 | 0 |
 | Memo rules | 1 | 6 | 20 | 0 |
 | Fail-safe freeze and stop | 0 | 4 | 0 | 0 |
 | Last check | 0 | 3 | 0 | 0 |
