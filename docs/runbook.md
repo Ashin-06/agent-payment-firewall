@@ -21,8 +21,12 @@ and the audit chain) in the `/data` volume. It refuses to start, and logs why, w
 required is missing. Terminate TLS in front of it.
 
 For more than one replica, use Postgres (`AGENTFW_DATABASE_URL=postgresql://user:pass@host/db`)
-and give every replica the same audit key. Note that each replica has its own demo account and
-conversation in memory: until per-customer sessions exist, run one replica.
+and give every replica the same audit key. Each customer (an API key's `user`) gets their own gateway;
+approvals, scheduled payments, audit entries and freezes are stored under that customer. The
+conversation and the demo account are in the replica's memory, so route each customer to one
+replica (sticky on the API key). Rows from before migration 004 belong to customer `''` (the open
+demo): decide or let lapse any open approvals before upgrading. An unreconciled freeze from before
+the upgrade freezes every customer until each reconciles.
 
 Without Docker: `pip install -r requirements.lock && pip install -e .`, then `agentfw serve`.
 
