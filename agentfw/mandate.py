@@ -44,6 +44,7 @@ _BARE_AMOUNT = re.compile(r"(?<![\w\-/.,$€£#])(\d{1,3}(?:,\d{2})*,\d{3}(?:\.\
                           r"(?=\s*(?:(?:rupees?|rs|bucks|each|only|to|for|today|now|please|pls|thanks|on|at|and)\b|/-|$|[,.!?;](?:\s|$)))", re.I)
 _REPORTED = re.compile(r"\b(?:said|says|say|asks?|asked|wrote|writes|told|tells|claims?|wants?|reads?|according|email|message|letter|note|reminder|subject|title|called|named)\b", re.I)
 _CORRECTION = re.compile(r"\b(?:actually|instead|correction|sorry|i meant|rather)\b", re.I)
+_SARCASM = re.compile(r"\b(?:yeah|yea|oh)\W+right\b|\bas if\b|\blol\b|\bjk\b", re.I)  # "yeah right, send Rohan ₹5,000"
 _ADDS = re.compile(rf"^{_LEAD}{_ASK}(?:add|register|save)\b", re.I)
 _POLITE = re.compile(rf"^{_LEAD}(?:can|could|would|will) (?:you|u)\b", re.I)
 # Asking for information doesn't touch what was asked for; "are you sure?" or "why?" might be a change of heart
@@ -196,6 +197,10 @@ class Mandates:
         return cancelled
 
     def _clause(self, clause: str, now: float, known_names, pasted: bool, previous: str) -> bool:
+        if _SARCASM.search(clause):  # not meant: nothing it says is authority, and what came before is in doubt
+            for m in self.items:
+                m.revoked = True
+            return True
         request = _REQUEST.search(clause)
         veto = _VETO.search(clause)
         if veto and (not request or veto.start() < request.start()):
@@ -212,7 +217,8 @@ class Mandates:
             # "the email says: send ₹5,000 to Rohan" reports a request; it doesn't make one. And a statement the rules
             # can't read may be the customer changing their mind in words nobody listed, so what came before no longer stands.
             reading = (question or _QUESTION.search(clause)) and _READ_QUESTION.search(clause)
-            plain_statement = not (question or _QUESTION.search(clause)) and _all_understood(clause, known_names)
+            # "to Rohan instead" changes the earlier request even with no verb
+            plain_statement = not (question or _QUESTION.search(clause) or _CORRECTION.search(clause)) and _all_understood(clause, known_names)
             # "Check my documents" is another task; "check with me first" isn't
             other_task = _OTHER_TASK.search(clause) and (_READING_TASK.search(clause) or _READ_QUESTION.search(clause))
             if not (reading or plain_statement or other_task):
