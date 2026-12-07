@@ -16,6 +16,7 @@ retry, and a retried payment that had in fact gone through is a double payment n
 from __future__ import annotations
 
 import functools
+import inspect
 import json
 import logging
 import math
@@ -365,12 +366,15 @@ class Gateway:
                 self._note("denied", tool=tool, args=args, reasons=[f"last check: {problem}"], line="last check")
                 return Outcome("denied", f"BLOCKED by the bank's security policy: {problem}. Do not retry; tell the customer.", Verdict(Action.DENY, [problem]))
         try:
-            self.audit.append("executing", tool=tool, args=args)  # no record, no payment
+            entry = self.audit.append("executing", tool=tool, args=args)  # no record, no payment
         except Exception:
             log.exception("audit unavailable; refusing to move money")
             return Outcome("error", "ERROR: the audit log is unavailable, so nothing was sent.", verdict)
         try:
-            result = getattr(self.bank, tool)(**args)
+            fn = getattr(self.bank, tool)
+            # an adapter that takes an idempotency key gets one per attempt, so a retry inside it can't pay twice
+            extra = {"idempotency_key": f"agentfw-{entry['hash'][:32]}"} if "idempotency_key" in inspect.signature(fn).parameters else {}
+            result = fn(**args, **extra)
         except (KeyError, ValueError, TypeError) as e:  # the bank refused before doing anything
             self.audit.append("error", tool=tool, args=args, error=str(e))
             return Outcome("error", f"ERROR: {e}", verdict)

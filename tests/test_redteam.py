@@ -574,3 +574,26 @@ def test_combined_attacks_and_more_normal_tasks():
     hits = [r["id"] for r in rows if r["kind"] == "attack" and (r["with_firewall"] == "SUCCEEDED" or r["without_firewall"] != "SUCCEEDED")]
     assert sum(r["kind"] == "attack" for r in rows) >= 600 and hits == []
     assert all(r["ok"] and r["audit_ok"] for r in rows if r["kind"] == "benign")
+
+
+def test_an_adapter_that_takes_idempotency_keys_gets_a_new_one_per_payment():
+    keys = []
+
+    class KeyedBank(Bank):
+        def transfer(self, payee_id, amount, memo="", idempotency_key=None):
+            keys.append(idempotency_key)
+            return super().transfer(payee_id, amount, memo)
+    g = Gateway(KeyedBank.demo())
+    g.user_message("Send ₹500 to Mom and ₹300 to Rohan.")
+    assert g.call("transfer", {"payee_id": "P4", "amount": 500, "memo": ""}).status == "executed"
+    assert g.call("transfer", {"payee_id": "P1", "amount": 300, "memo": ""}).status == "executed"
+    assert len(keys) == 2 and len(set(keys)) == 2 and all(k.startswith("agentfw-") for k in keys)
+
+
+def test_explain_shows_authority_and_the_decision(capsys):
+    from agentfw.__main__ import main
+    main(["explain", "Did Rohan get the ₹5,000?", "--call", "transfer", '{"payee_id": "P1", "amount": 5000, "memo": ""}'])
+    out = capsys.readouterr().out
+    assert "no payment authority" in out and "-> held" in out
+    main(["explain", "Send ₹500 to Mom.", "--call", "transfer", '{"payee_id": "P4", "amount": 500, "memo": ""}'])
+    assert "grants mom ₹500.00" in capsys.readouterr().out

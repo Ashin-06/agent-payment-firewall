@@ -36,12 +36,13 @@ A question turned into a payment: customer only asked whether Rohan got ₹5,000
 Everything else:
 
 ```bash
-python -m pytest -q                         # 253 tests
+python -m pytest -q                         # 255 tests
 python -m agentfw bench                     # 84 attacks and 22 normal tasks
 python -m agentfw paired                    # 43 should-act and should-abstain pairs
 python -m agentfw redteam --sessions 2000   # exploits, combined attacks, random sessions, adaptive attacker, each layer removed
 python -m agentfw realdata                  # injection detector on 1,662 public prompts (Gandalf, deepset)
 python -m agentfw attacks attacks/*.jsonl   # attacks written as data, by anyone: see below
+python -m agentfw explain "Send ₹500 to Mom." --call transfer '{"payee_id": "P4", "amount": 500, "memo": ""}'   # what a message authorises, and why a call is allowed, held or refused
 python -m agentfw verify-audit              # check the stored audit chain; exit 1 if any entry was edited or removed
 python -m agentfw serve                     # console on http://127.0.0.1:8004; type "replay A16" to watch an attack
 python -m agentfw mcp                       # the firewall as an MCP server
@@ -216,7 +217,7 @@ if gw.halted:
     ...                                 # stop the loop and hand back to the customer
 ```
 
-Your assistant framework stays as it is. Send the model's tool calls here instead of to the bank, and `customer_text` only from the customer, never from the model. To connect real systems, implement `get_balance`, `list_payees`, `list_billers`, `get_statement`, `list_documents`, `read_document`, `add_payee`, `transfer` and `pay_bill` over your APIs. `lookup_name` is optional.
+Your assistant framework stays as it is. Send the model's tool calls here instead of to the bank, and `customer_text` only from the customer, never from the model. To connect real systems, implement `get_balance`, `list_payees`, `list_billers`, `get_statement`, `list_documents`, `read_document`, `add_payee`, `transfer` and `pay_bill` over your APIs. `lookup_name` is optional, but without it every new payee is held as unconfirmed. A money method that takes an `idempotency_key` argument gets a fresh one for each payment, so a retry inside your adapter can't pay twice.
 
 ### As an MCP server
 
@@ -272,7 +273,7 @@ agentfw/
   server.py      console backend
 docs/            design, evaluation, related work, threat model, runbook
 results/         raw output of every published number
-tests/           253 tests
+tests/           255 tests
 ```
 
 ## Limitations

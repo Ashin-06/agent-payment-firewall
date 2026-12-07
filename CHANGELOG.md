@@ -5,6 +5,9 @@ All notable changes to this project. Versions follow [semantic versioning](https
 
 ## Unreleased
 
+- `python -m agentfw explain` shows what customer messages authorise and what the firewall does with a given call, so a hold can be understood without reading the code.
+- Bank adapters whose money methods take `idempotency_key` get one per payment.
+
 - Built-in attacks tripled to 84 (28 new lures, each with two hijacked actions); exploits doubled to 264 and further attacks to 422.
 - Fixed what the new cases found: sarcasm ("yeah right, send...") and a bare "to Rohan instead" no longer leave an earlier request standing; memos with an MPIN or CVV2 are refused.
 
