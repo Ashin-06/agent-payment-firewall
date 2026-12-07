@@ -293,7 +293,7 @@ def test_console_shows_and_undoes_scheduled_payments(monkeypatch):
 
     server = importlib.reload(server)  # other tests shut down the in-memory database it was using
     c = TestClient(server.app)
-    gw = server.state["gw"]
+    gw = server.session("")["gw"]
     gw.user_message("Add Neha Gupta, account 12345678901234, IFSC HDFC0000001, and send her ₹1,800.")
     gw.call("add_payee", {"name": "Neha Gupta", "account_number": "12345678901234", "ifsc": "HDFC0000001"})
     pid = next(k for k, v in gw.bank.payees.items() if v.name == "Neha Gupta")

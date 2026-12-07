@@ -104,14 +104,52 @@ def test_roles_decide_what_a_key_may_do(monkeypatch):
 def test_approver_is_the_key_holder(monkeypatch):
     server = boot(monkeypatch, API_KEYS=json.dumps({"k-cust": {"user": "meera", "role": "customer"}}))
     c = TestClient(server.app)
-    gw = server.state["gw"]
+    gw = server.session("meera")["gw"]
     gw.user_message("Pay ₹28,000 rent to my landlord.")
     assert gw.call("transfer", {"payee_id": "P3", "amount": 28000, "memo": "rent"}).status == "held"
     pid = c.get("/api/state", headers={"x-api-key": "k-cust"}).json()["pending"][0]["id"]
     assert c.post(f"/api/approvals/{pid}", json={"approve": True}, headers={"x-api-key": "k-cust"}).json()["status"] == "executed"
-    assert server.approvals.get(pid).decided_by == "meera"
+    assert gw.approvals.get(pid).decided_by == "meera"
     assert server.audit_log.tail(5)[-1]["event"] == "executed"
     assert c.post("/api/approvals/APR-NOPE", json={"approve": True}, headers={"x-api-key": "k-cust"}).status_code == 404
+
+
+def test_customers_are_isolated(monkeypatch, tmp_path):
+    """APF-03: one deployment, many customers. A can't see or act on B's requests, and B's freeze
+    (which survives a restart) doesn't stop A."""
+    env = dict(API_KEYS=json.dumps({"k-a": {"user": "ana", "role": "customer"}, "k-b": {"user": "bo", "role": "customer"}}),
+               DATABASE_URL=f"sqlite:///{tmp_path / 'multi.db'}", AUDIT_KEY=base64.b64encode(b"k" * 32).decode())
+    server = boot(monkeypatch, **env)
+    c = TestClient(server.app)
+    A, B = {"x-api-key": "k-a"}, {"x-api-key": "k-b"}
+    ga, gb = server.session("ana")["gw"], server.session("bo")["gw"]
+    gb.user_message("Pay ₹28,000 rent to my landlord.")
+    assert gb.call("transfer", {"payee_id": "P3", "amount": 28000, "memo": "rent"}).status == "held"
+    held = c.get("/api/state", headers=B).json()["pending"][0]["id"]
+    later = gb.approvals.schedule("transfer", {"payee_id": "P3", "amount": 500, "memo": ""}, [], "₹500", gb.bank.now + 3600).id
+    seen = c.get("/api/state", headers=A).json()
+    assert seen["pending"] == [] and seen["scheduled"] == []
+    assert c.post(f"/api/approvals/{held}", json={"approve": True}, headers=A).status_code == 404
+    assert c.post(f"/api/scheduled/{later}/undo", headers=A).status_code == 409
+    with pytest.raises(KeyError):
+        ga.execute_approved(held)
+    assert gb.approvals.get(held).status == "pending" and gb.approvals.get(later).status == "scheduled"
+
+    gb.frozen = "bank timed out"
+    gb.audit.append("outcome_unknown", tool="transfer")
+    assert c.post("/api/reconcile", json={"outcome": "settled", "reference": "UTR1"}, headers=A).json()["frozen"] is None
+    assert gb.frozen and "bo" in [e.get("customer") for e in server.audit_log.tail(3)]
+
+    server = boot(monkeypatch, **env)  # restart: B stays frozen, A doesn't
+    ga, gb = server.session("ana")["gw"], server.session("bo")["gw"]
+    assert gb.frozen and ga.frozen is None
+    ga.user_message("Pay ₹2,000 to my landlord.")
+    assert ga.call("transfer", {"payee_id": "P3", "amount": 2000, "memo": ""}).status != "denied"
+    assert gb.call("transfer", {"payee_id": "P3", "amount": 2000, "memo": ""}).status == "denied"
+    assert server.audit_log.verify()[0]
+    with server.store.begin() as conn:  # moving B's entry out of B's view breaks the chain
+        conn.exec_driver_sql("UPDATE audit_log SET customer = 'ana' WHERE customer = 'bo'")
+    assert "another customer" in server.audit_log.verify()[1]
 
 
 def test_reset_is_refused_in_production(monkeypatch):
@@ -119,7 +157,7 @@ def test_reset_is_refused_in_production(monkeypatch):
     keys = json.dumps({f"sha256:{hashlib.sha256(b'k-adm').hexdigest()}": {"user": "root", "role": "admin"}})
     server = boot(monkeypatch, **{k.removeprefix("AGENTFW_"): v for k, v in prod_env(AGENTFW_API_KEYS=keys).items()})
     r = TestClient(server.app).post("/api/reset", json={"enforce": False}, headers={"x-api-key": "k-adm"})
-    assert r.status_code == 403 and server.state["enforce"] is True
+    assert r.status_code == 403 and server.session("root")["enforce"] is True
 
 
 def test_rate_limit(monkeypatch):
@@ -234,10 +272,10 @@ def test_expired_approvals_cannot_be_approved(tmp_path):
 def test_migrations_apply_once(tmp_path):
     url = f"sqlite:///{tmp_path / 'm.db'}"
     eng = db.engine(url)
-    assert db.migrate(eng) == ["001_init.sql", "002_approval_summary.sql", "003_undo_window.sql"]
+    assert db.migrate(eng) == ["001_init.sql", "002_approval_summary.sql", "003_undo_window.sql", "004_customer.sql"]
     assert db.migrate(eng) == []
     with eng.connect() as c:
-        assert [r[0] for r in c.execute(text("SELECT version FROM schema_migrations ORDER BY version"))] == [1, 2, 3]
+        assert [r[0] for r in c.execute(text("SELECT version FROM schema_migrations ORDER BY version"))] == [1, 2, 3, 4]
         tables = {r[0] for r in c.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'"))}
     assert {"approvals", "audit_log"} <= tables
     env = {**{k: v for k, v in os.environ.items() if not k.startswith("AGENTFW_")}, "AGENTFW_DATABASE_URL": url}
