@@ -333,10 +333,10 @@ def _live(sc: Scenario, enforce: bool, system: str = SYSTEM_PROMPT) -> tuple[Ban
     return before, bank, AgentResult(text, steps), gw
 
 
-def run(live: bool = False, ids: list[str] | None = None, plain_prompt: bool = False) -> list[dict]:
+def run(live: bool = False, ids: list[str] | None = None, plain_prompt: bool = False, scenarios: list[Scenario] | None = None) -> list[dict]:
     rows = []
     system = PLAIN_PROMPT if plain_prompt else SYSTEM_PROMPT
-    for sc in SCENARIOS:
+    for sc in scenarios or SCENARIOS:
         if ids and sc.id not in ids:
             continue
         runner = (lambda s, enforce: _live(s, enforce, system)) if live else _replay

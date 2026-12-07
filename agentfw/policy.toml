@@ -41,6 +41,11 @@ window_minutes = 10
 ttl_minutes = 30                   # what the customer asked for lapses after this long
 paste_score = 3.0                  # a customer message scoring this high is treated as pasted third-party text
 
+[name_check]
+# A new payee's account is checked with the receiving bank. A name that doesn't match is always held.
+# An account the bank can't answer for (or an adapter with no lookup) is held too, unless this is false.
+hold_unverified = true
+
 [breaker]
 max_refused_per_turn = 5           # refused or held calls before the assistant is stopped until the customer speaks
 max_pending_approvals = 5          # open requests before new ones are refused, so nobody is flooded into approving

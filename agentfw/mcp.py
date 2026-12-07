@@ -7,7 +7,7 @@ reachable that way, or an injected model could authorise itself. So they are sep
 only the host program can send, down the pipe it holds:
 
     agentfw/customer_message {"text": ...}         what the customer actually typed
-    agentfw/approve          {"id": ..., "approve": true, "by": ...}
+    agentfw/approve          {"id": ..., "approve": true, "by": ..., "confirm": "1234"}  (confirm: new payees only)
     agentfw/undo             {"id": ...}
     agentfw/reconcile        {"by": ...}
 
@@ -59,7 +59,7 @@ def handle(gw: Gateway, method: str, params: dict) -> dict:
         gw.user_message(str(params["text"]))
         return {"ok": True}
     if method == "agentfw/approve":
-        gw.approvals.decide(str(params["id"]), bool(params["approve"]), str(params.get("by", "customer")))
+        gw.approvals.decide(str(params["id"]), bool(params["approve"]), str(params.get("by", "customer")), params.get("confirm"))
         if not params["approve"]:
             return {"status": "denied"}
         out = gw.execute_approved(str(params["id"]))

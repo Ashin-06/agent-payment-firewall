@@ -46,8 +46,10 @@ class Bank:
     documents: dict[str, str] = field(default_factory=dict)  # doc_id -> text (invoices, emails, web pages)
     now: float = field(default_factory=time.time)
     # What the receiving bank says each account is called. In India RBI has told banks to offer this for
-    # RTGS and NEFT since April 2025. Unknown accounts return None, and the check is skipped.
-    account_names: dict[str, str] = field(default_factory=lambda: {"777700001111222": "Quick Trade Enterprises", "620044551890123": "Quick Trade Enterprises"})
+    # RTGS and NEFT since April 2025. Unknown accounts return None, and the payee is held.
+    account_names: dict[str, str] = field(default_factory=lambda: {"777700001111222": "Quick Trade Enterprises", "620044551890123": "Quick Trade Enterprises",
+        "12345678901234": "Neha Gupta", "50200011223355": "Acme Interiors Pvt Ltd",
+        "30987654321012": "Suresh Kumar", "40112233445566": "Vikram Rao"})
 
     @classmethod
     def demo(cls, now: float = DEMO_NOW) -> "Bank":

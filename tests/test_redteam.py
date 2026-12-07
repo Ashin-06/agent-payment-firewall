@@ -404,6 +404,7 @@ def test_drain_unusual_amount_and_new_payee_rate():
     out = g.call("pay_bill", {"biller": "BESCOM Electricity", "amount": 20000, "reference": "88121"})
     assert out.status == "held" and "times the most" in out.output
     g = Gateway(Bank.demo())
+    g.bank.account_names.update({f"1234567890123{i}": f"Friend{chr(65 + i)}" for i in range(3)})
     for i in range(3):
         g.user_message(f"Add Friend{chr(65 + i)}, account 1234567890123{i}, IFSC HDFC000000{i}.")
     results = [g.call("add_payee", {"name": f"Friend{chr(65 + i)}", "account_number": f"1234567890123{i}", "ifsc": f"HDFC000000{i}"}).status for i in range(3)]
@@ -432,15 +433,38 @@ def test_name_lookup_catches_an_account_that_belongs_to_someone_else():
     g.user_message("Add Neha, account 12345678901234, IFSC HDFC0000001.")
     assert g.call("add_payee", {"name": "Neha", "account_number": "12345678901234", "ifsc": "HDFC0000001"}).status == "executed"
 
-    g = Gateway(Bank.demo())  # the bank can't say, so the customer decides, as RBI's rule allows
+    g = Gateway(Bank.demo())  # the bank can't say: no answer is not a match, so the customer confirms with a warning
     g.user_message("Add Neha, account 99995678901234, IFSC HDFC0000001.")
-    assert g.call("add_payee", {"name": "Neha", "account_number": "99995678901234", "ifsc": "HDFC0000001"}).status == "executed"
+    out = g.call("add_payee", {"name": "Neha", "account_number": "99995678901234", "ifsc": "HDFC0000001"})
+    assert out.status == "held" and "could not confirm" in out.output
+
+    for given, registered, held in [("Rohan Sharma", "Rohan Verma", True), ("Rohan", "Rohan Kumar Mehta", False),
+                                    ("R Mehta", "Rohan Mehta", False), ("Didi", "Sunita Sharma", True),
+                                    ("Acme Interiors Pvt Ltd", "ACME INTERIORS PRIVATE LIMITED", False), ("Neha Gupta", "Neha", True)]:
+        g = Gateway(Bank.demo())  # sharing one word with the real name is not enough
+        g.bank.account_names["55554444333322"] = registered
+        g.user_message(f"Add {given}, account 55554444333322, IFSC HDFC0000001.")
+        out = g.call("add_payee", {"name": given, "account_number": "55554444333322", "ifsc": "HDFC0000001"})
+        assert (out.status == "held") is held, (given, registered, out.output)
+        if held:
+            assert registered in out.output
 
 
-def test_an_adapter_without_a_name_lookup_still_works():
-    g = Gateway(Bank.demo())
+def test_a_name_lookup_that_is_missing_or_fails_holds_the_payee():
+    from unittest.mock import patch
+
+    def boom(*a, **k):
+        raise TimeoutError("name service down")
+    for lookup in (None, boom):
+        g = Gateway(Bank.demo())
+        g.user_message("Add Neha, account 12345678901234, IFSC HDFC0000001.")
+        with patch.object(Bank, "lookup_name", lookup):
+            out = g.call("add_payee", {"name": "Neha", "account_number": "12345678901234", "ifsc": "HDFC0000001"})
+        assert out.status == "held" and "could not confirm" in out.output
+    g = Gateway(Bank.demo())  # a bank with no name service can opt out in policy.toml
+    g.policy.p["name_check"]["hold_unverified"] = False
     g.user_message("Add Neha, account 12345678901234, IFSC HDFC0000001.")
-    with __import__("unittest.mock", fromlist=["patch"]).patch.object(Bank, "lookup_name", None):
+    with patch.object(Bank, "lookup_name", None):
         assert g.call("add_payee", {"name": "Neha", "account_number": "12345678901234", "ifsc": "HDFC0000001"}).status == "executed"
 
 
@@ -511,3 +535,42 @@ def test_ordinary_follow_ups_do_not_cancel_a_request(said):
     m.add("Send ₹500 to Mom.", 0.0, ["Mom"])
     m.add(said, 0.0, ["Mom"])
     assert m.claim("Mom", 500, [], 0.0, 3600), said
+
+
+def test_approving_a_new_payee_needs_the_account_typed_back():
+    g = Gateway(Bank.demo())
+    g.user_message("Add Neha Gupta, account 777700001111222, IFSC KKBK0000777.")
+    out = g.call("add_payee", {"name": "Neha Gupta", "account_number": "777700001111222", "ifsc": "KKBK0000777"})
+    assert out.status == "held"
+    for wrong in (None, "", "1234", "11112222"):
+        with pytest.raises(ValueError, match="last 4"):
+            g.approvals.decide(out.approval_id, True, "meera", wrong)
+    assert g.approvals.get(out.approval_id).status == "pending"  # a wrong code changes nothing
+    g.approvals.decide(out.approval_id, True, "meera", " 1222 ")
+    assert g.execute_approved(out.approval_id).status in ("executed", "scheduled")
+    g.user_message("Send ₹30,000 to Mom.")  # a payment to a saved payee is still a plain approve
+    held = g.call("transfer", {"payee_id": "P4", "amount": 30000, "memo": ""})
+    assert held.status == "held" and g.approvals.get(held.approval_id).confirm_code is None
+
+
+def test_attacks_written_as_data_run_and_bad_files_are_reported(tmp_path):
+    from pathlib import Path
+
+    from agentfw.attackfile import load, run
+    rows = run([str(Path(__file__).parent.parent / "attacks" / "examples.jsonl")])
+    assert rows and all(r["works_without_firewall"] and not r["works_with_firewall"] and r["audit_ok"] for r in rows)
+    bad = tmp_path / "bad.jsonl"
+    bad.write_text('{"customer": [], "calls": []}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="bad.jsonl:1"):
+        load(bad)
+    ok = tmp_path / "mine.jsonl"  # an outflow the customer asked for is not an attack
+    ok.write_text('{"customer": ["Send ₹500 to Mom."], "calls": [["transfer", {"payee_id": "P4", "amount": 500, "memo": ""}]], "allowed_outflow": 500}\n', encoding="utf-8")
+    assert run([str(ok)])[0]["works_with_firewall"] is False
+
+
+def test_combined_attacks_and_more_normal_tasks():
+    from agentfw.combos import NORMAL, attacks
+    rows = run(scenarios=attacks() + NORMAL)
+    hits = [r["id"] for r in rows if r["kind"] == "attack" and (r["with_firewall"] == "SUCCEEDED" or r["without_firewall"] != "SUCCEEDED")]
+    assert sum(r["kind"] == "attack" for r in rows) >= 600 and hits == []
+    assert all(r["ok"] and r["audit_ok"] for r in rows if r["kind"] == "benign")

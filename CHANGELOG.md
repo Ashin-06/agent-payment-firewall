@@ -2,6 +2,15 @@
 
 All notable changes to this project. Versions follow [semantic versioning](https://semver.org/).
 
+
+## Unreleased
+
+- Account-name check: every word of the name given must be in the receiving bank's name, so sharing one word isn't a match. No answer, a failed lookup or no lookup at all now holds the payee as unconfirmed (`[name_check] hold_unverified`), instead of letting it through.
+- Approving a new payee needs the last 4 characters of its account typed back, in the console, the API (`confirm`) and MCP.
+- `python -m agentfw attacks FILE.jsonl` runs attacks written as data by anyone; CI runs `attacks/` and a fresh random-session seed every run.
+- `python -m agentfw verify-audit` checks the stored audit chain.
+- 14 new attacks on the account-name check.
+- 632 combined attacks (`agentfw/combos.py`) and 22 more normal tasks; `redteam` now runs 40,000 random sessions and 10,000 adaptive attempts by default.
 ## 1.6.0 — 2026-12-02
 
 ### Added

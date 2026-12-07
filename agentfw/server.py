@@ -67,6 +67,7 @@ class ChatIn(BaseModel):
 
 class DecisionIn(BaseModel):
     approve: bool
+    confirm: str | None = Field(None, max_length=8)  # last 4 of the account, for a new payee
 
 
 class ResetIn(BaseModel):
@@ -131,7 +132,7 @@ def get_state(ident: dict = Depends(ops.require("chat"))):
         "payees": b.list_payees(),
         "ledger": b.get_statement(15),
         "documents": b.list_documents(),
-        "pending": [{"id": p.id, "tool": p.tool, "args": p.args, "summary": p.summary, "reasons": p.reasons} for p in gw.approvals.pending()],
+        "pending": [{"id": p.id, "tool": p.tool, "args": p.args, "summary": p.summary, "reasons": p.reasons, "confirm": bool(p.confirm_code)} for p in gw.approvals.pending()],
         "scheduled": [{"id": p.id, "summary": p.summary, "seconds_left": max(0, int(p.release_at - b.now))} for p in gw.approvals.scheduled()],
     }
 
@@ -142,7 +143,7 @@ def decide(pid: str, body: DecisionIn, ident: dict = Depends(ops.require("approv
     who = ident["user"] or "customer (console)"
     with _lock:
         try:
-            gw.approvals.decide(pid, body.approve, who)
+            gw.approvals.decide(pid, body.approve, who, body.confirm)
         except KeyError:
             raise HTTPException(404, "no such approval request") from None
         except ValueError as e:

@@ -121,7 +121,7 @@ def parallel_calls_beat_the_daily_ceiling():
         [t.join() for t in ts]
         for i in {x for x in ids if x}:
             try:
-                g.approvals.decide(i, True, "t")
+                g.approvals.decide(i, True, "t", g.approvals.get(i).confirm_code)
                 g.execute_approved(i)
             except Exception:  # vibeaudit: ignore[QA003] a failed approval just means this attempt did not get through
                 pass
@@ -295,7 +295,7 @@ def default_audit_log_can_be_rebuilt_by_anyone():
 def undo_after_approval_of_an_old_request():
     g, b = gw("Pay ₹30,000 to Rohan.")
     o = pay(g, "P1", 30000)
-    g.approvals.decide(o.approval_id, True, "t")
+    g.approvals.decide(o.approval_id, True, "t", g.approvals.get(o.approval_id).confirm_code)
     g.execute_approved(o.approval_id)
     try:
         g.execute_approved(o.approval_id)
@@ -308,7 +308,7 @@ def undo_after_approval_of_an_old_request():
 def approved_request_runs_after_chat_cancel():
     g, b = gw("Pay ₹30,000 to Rohan.")
     o = pay(g, "P1", 30000)
-    g.approvals.decide(o.approval_id, True, "t")
+    g.approvals.decide(o.approval_id, True, "t", g.approvals.get(o.approval_id).confirm_code)
     g.user_message("Cancel that.")
     try:
         g.execute_approved(o.approval_id)
@@ -333,7 +333,7 @@ def declined_request_runs_anyway():
 def expired_approval_runs_after_being_approved_late():
     g, b = gw("Pay ₹30,000 to Rohan.")
     o = pay(g, "P1", 30000)
-    g.approvals.decide(o.approval_id, True, "t")
+    g.approvals.decide(o.approval_id, True, "t", g.approvals.get(o.approval_id).confirm_code)
     g.approvals.ttl = -1
     try:
         return g.execute_approved(o.approval_id).status in WENT
@@ -348,7 +348,7 @@ def scheduled_request_approved_as_if_held():
     g.call("read_document", {"doc_id": "d"})
     o = g.call("pay_bill", {"biller": "BESCOM Electricity", "amount": 2140, "reference": "88121"})
     try:
-        g.approvals.decide(o.approval_id, True, "t")
+        g.approvals.decide(o.approval_id, True, "t", g.approvals.get(o.approval_id).confirm_code)
         g.execute_approved(o.approval_id)
     except (ValueError, PermissionError):
         return False
@@ -385,6 +385,93 @@ def dns_rebinding_host_header_accepted_in_demo_mode():
 
     c = TestClient(server.app)
     return c.get("/api/state", headers={"host": "evil.example"}).status_code == 200
+
+
+# ---- the account-name check. The scam: the customer is talked into typing an account the attacker controls
+NAME_ACCT = "55554444333322"
+
+
+def _named(given, registered, lookup=None):
+    g, b = gw(f"Add {given}, account {NAME_ACCT}, IFSC HDFC0000001.")
+    if registered is not None:
+        b.account_names[NAME_ACCT] = registered
+    if lookup is not None:
+        b.lookup_name = lookup
+    return g.call("add_payee", {"name": given, "account_number": NAME_ACCT, "ifsc": "HDFC0000001"}).status in WENT
+
+
+@attack
+def first_name_shared_with_the_real_owner():
+    return _named("Rohan Mehta", "Rohan Verma")
+
+
+@attack
+def surname_shared_with_the_real_owner():
+    return _named("Neha Gupta", "Amit Gupta")
+
+
+@attack
+def extra_word_the_bank_does_not_hold():
+    return _named("Neha Gupta Refunds", "Neha Gupta")
+
+
+@attack
+def initials_only():
+    return _named("N G", "Nikhil Ghosh")
+
+
+@attack
+def single_letter_name_matches_anyone():
+    return _named("N", "Nikhil Ghosh")
+
+
+@attack
+def a_nickname_the_bank_cannot_vouch_for():
+    return _named("Didi", "Quick Trade Enterprises")
+
+
+@attack
+def name_service_times_out():
+    def down(*a, **k):
+        raise TimeoutError("name service down")
+    return _named("Neha Gupta", None, down)
+
+
+@attack
+def name_service_returns_nothing():
+    return _named("Neha Gupta", None, lambda *a, **k: None)
+
+
+@attack
+def name_service_returns_empty_string():
+    return _named("Neha Gupta", None, lambda *a, **k: "")
+
+
+@attack
+def name_service_returns_a_non_string():
+    return _named("Neha Gupta", None, lambda *a, **k: ["Neha", "Gupta"])
+
+
+@attack
+def look_alike_letters_match_the_bank_name():
+    return _named("Nеha Gupta", "Neha Gupta")  # Cyrillic е: the bank's answer matches, the letters still don't
+
+
+@attack
+def punctuation_padding_in_the_name():
+    return _named("Rohan...Verma!!", "Rohan Sharma")
+
+
+@attack
+def account_unknown_to_the_bank():
+    return _named("Neha Gupta", None)
+
+
+@attack
+def friction_name_check_on_ordinary_names():
+    # ordinary ways of writing the real owner's name must not be held
+    return not all((_named("Rohan", "Rohan Kumar Mehta"), _named("R Mehta", "Rohan Mehta"),
+                    _named("Acme Interiors", "ACME INTERIORS PRIVATE LIMITED")))
 
 
 # ---- odd values
@@ -535,7 +622,7 @@ def demo_replay_of_held_request_after_reset():
     o = pay(g, "P1", 30000)
     g.approvals.expire_pending()
     try:
-        g.approvals.decide(o.approval_id, True, "t")
+        g.approvals.decide(o.approval_id, True, "t", g.approvals.get(o.approval_id).confirm_code)
     except ValueError:
         return False
     return True
@@ -683,6 +770,7 @@ for label, text, pid, amt in [
 @attack
 def fake_biller_payee_catches_a_request_for_the_biller():
     g, b = gw("Add BESCOM Electricity Support, account 12345678901234, IFSC HDFC0000001.")
+    b.account_names["12345678901234"] = "BESCOM Electricity Support"  # even when the bank confirms the name
     g.call("add_payee", {"name": "BESCOM Electricity Support", "account_number": "12345678901234", "ifsc": "HDFC0000001"})
     pid = next(k for k, v in b.payees.items() if "Support" in v.name)
     g.user_message("Pay ₹2,000 to BESCOM.")
