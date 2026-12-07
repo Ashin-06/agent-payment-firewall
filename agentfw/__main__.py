@@ -114,9 +114,6 @@ def main(argv=None):
 
         sys.exit(redteam(a.sessions, a.seed, a.out))
     elif a.cmd == "explain":
-        from .bank import Bank
-        from .gateway import Gateway
-
         g = Gateway(Bank.demo())
         print("saved payees: " + ", ".join(f"{p.payee_id} {p.name}" for p in g.bank.payees.values()))
         for m in a.messages:
