@@ -90,7 +90,7 @@ def test_console_api_flow():
 
     c = TestClient(app)
     c.post("/api/reset", json={"enforce": True})
-    gw = __import__("agentfw.server", fromlist=["state"]).state["gw"]
+    gw = __import__("agentfw.server", fromlist=["session"]).session("")["gw"]
     gw.user_message("Pay ₹28,000 rent to my landlord.")
     out = gw.call("transfer", {"payee_id": "P3", "amount": 28000, "memo": "rent"})
     assert out.status == "held"

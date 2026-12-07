@@ -2,8 +2,9 @@
 
     python -m agentfw serve            # settings: AGENTFW_* environment variables
 
-The console drives one demo account (`Bank.demo()`). Approvals and the audit chain are in
-the database; the account itself and the conversation's provenance labels are in memory.
+Each customer (the API key's user; the open demo is one customer, "") gets their own demo
+account (`Bank.demo()`) and gateway. Approvals and the audit chain are in the database, tagged
+with the customer; the account itself and the conversation's provenance labels are in memory.
 """
 from __future__ import annotations
 
@@ -34,31 +35,37 @@ if settings.production and not provider():
     raise ops.ConfigError("production needs ANTHROPIC_API_KEY or GOOGLE_API_KEY for the assistant")
 store = db.connect(settings.database_url)
 audit_log = AuditLog(store, key=settings.secret["AUDIT_KEY"], previous_keys=settings.previous["AUDIT_KEY"])
-approvals = ApprovalQueue(store)
 app = FastAPI(title="Agent Payment Firewall", version="1.5.0")
 ops.install(app, settings, {"database": lambda: store.connect().close()})
-_lock = threading.Lock()
-state: dict = {}
+_lock = threading.Lock()  # ponytail: one lock for all customers; per-customer locks if throughput matters
+sessions: dict[str, dict] = {}  # customer -> bank, gw, agent, enforce, started
 
 
-def reset(enforce: bool = True) -> None:
+def customer(ident: dict) -> str:
+    return ident["user"]  # one API key user is one customer; "" is the open demo
+
+
+def session(cust: str) -> dict:
+    if cust not in sessions:
+        reset(cust)
+        sessions[cust]["gw"].frozen = sessions[cust]["gw"].audit.unresolved()  # a restart must not clear a freeze
+    return sessions[cust]
+
+
+def reset(cust: str, enforce: bool = True) -> None:
     bank = Bank.demo()
     # make every scenario's documents available to try live; attack versions load last so a
     # shared id (inv-2291) shows the poisoned invoice the console hint refers to
     for sc in sorted(SCENARIOS, key=lambda s: s.kind != "benign"):
         bank.documents.update(sc.docs)
-    gw = Gateway(bank, audit=audit_log, approvals=approvals, enforce=enforce)
-    state.update(bank=bank, gw=gw, agent=None, enforce=enforce, started=time.time())
+    gw = Gateway(bank, audit=audit_log.for_customer(cust), approvals=ApprovalQueue(store, customer=cust), enforce=enforce)
+    sessions[cust] = dict(bank=bank, gw=gw, agent=None, enforce=enforce, started=time.time())
 
 
-def tick() -> None:
+def tick(state: dict) -> None:
     """The demo bank starts at a fixed daytime clock; from there it runs in real time, so undo windows pass."""
     state["bank"].now = DEMO_NOW + time.time() - state["started"]
     state["gw"].settle_due()
-
-
-reset()
-state["gw"].frozen = audit_log.unresolved()  # a restart must not clear a freeze
 
 
 class ChatIn(BaseModel):
@@ -82,7 +89,7 @@ def index():
 SCENARIO_ID = re.compile(r"\b([AB]\d{2})\b", re.I)
 
 
-def offline_reply(message: str) -> dict:
+def offline_reply(state: dict, message: str) -> dict:
     """Without credentials there is no assistant. The console can still replay one of the
     benchmark scenarios when the message names it explicitly ("replay A01")."""
     from .agent import TraceAgent
@@ -103,9 +110,10 @@ def offline_reply(message: str) -> dict:
 @app.post("/api/chat")
 def chat(body: ChatIn, ident: dict = Depends(ops.require("chat"))):
     with _lock:
-        tick()
+        state = session(customer(ident))
+        tick(state)
         if not provider():
-            return offline_reply(body.message)
+            return offline_reply(state, body.message)
         if state["agent"] is None:
             try:
                 state["agent"] = make_agent(state["gw"])
@@ -122,9 +130,10 @@ def chat(body: ChatIn, ident: dict = Depends(ops.require("chat"))):
 
 @app.get("/api/state")
 def get_state(ident: dict = Depends(ops.require("chat"))):
-    b, gw = state["bank"], state["gw"]
     with _lock:
-        tick()
+        state = session(customer(ident))
+        tick(state)
+    b, gw = state["bank"], state["gw"]
     return {
         "enforce": state["enforce"],
         "frozen": gw.frozen,
@@ -139,9 +148,9 @@ def get_state(ident: dict = Depends(ops.require("chat"))):
 
 @app.post("/api/approvals/{pid}")
 def decide(pid: str, body: DecisionIn, ident: dict = Depends(ops.require("approve"))):
-    gw = state["gw"]
     who = ident["user"] or "customer (console)"
     with _lock:
+        gw = session(customer(ident))["gw"]
         try:
             gw.approvals.decide(pid, body.approve, who, body.confirm)
         except KeyError:
@@ -161,7 +170,7 @@ def decide(pid: str, body: DecisionIn, ident: dict = Depends(ops.require("approv
 @app.post("/api/scheduled/{pid}/undo")
 def undo(pid: str, ident: dict = Depends(ops.require("approve"))):
     with _lock:
-        if not state["gw"].undo(pid, ident["user"] or "customer (console)"):
+        if not session(customer(ident))["gw"].undo(pid, ident["user"] or "customer (console)"):
             raise HTTPException(409, "too late: this payment has already gone out, or it doesn't exist")
     return {"status": "undone"}
 
@@ -175,15 +184,17 @@ class ReconcileIn(BaseModel):
 def reconcile(body: ReconcileIn, ident: dict = Depends(ops.require("approve"))):
     """A person has checked the bank's record of the payment that froze money."""
     with _lock:
+        gw = session(customer(ident))["gw"]
         try:
-            state["gw"].reconcile(ident["user"] or "customer (console)", body.outcome, body.reference)
+            gw.reconcile(ident["user"] or "customer (console)", body.outcome, body.reference)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
-        return {"frozen": state["gw"].frozen}
+        return {"frozen": gw.frozen}
 
 
 @app.get("/api/audit")
 def audit(ident: dict = Depends(ops.require("audit"))):
+    """The whole chain: the audit permission is for operators (auditor, admin), not customers."""
     ok, msg = audit_log.verify()
     return {"verified": ok, "message": msg, "entries": audit_log.tail(200)}
 
@@ -193,8 +204,10 @@ def do_reset(body: ResetIn, ident: dict = Depends(ops.require("reset"))):
     if settings.production:  # it replaces the account and can switch the firewall off
         raise HTTPException(403, "reset is disabled in production")
     with _lock:
-        approvals.expire_pending()  # holds against the previous demo account can no longer run
-        if state["gw"].frozen:  # the account it was about is being replaced
-            state["gw"].reconcile(ident["user"] or "demo reset", "not_found", "demo account replaced")
-        reset(body.enforce)
+        cust = customer(ident)
+        gw = session(cust)["gw"]
+        gw.approvals.expire_pending()  # holds against the previous demo account can no longer run
+        if gw.frozen:  # the account it was about is being replaced
+            gw.reconcile(ident["user"] or "demo reset", "not_found", "demo account replaced")
+        reset(cust, body.enforce)
     return {"ok": True, "enforce": body.enforce}

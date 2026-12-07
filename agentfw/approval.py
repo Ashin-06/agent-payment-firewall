@@ -53,29 +53,30 @@ class Pending:
 
 
 class ApprovalQueue:
-    def __init__(self, engine: Engine | None = None, ttl: float = APPROVAL_TTL_S):
+    def __init__(self, engine: Engine | None = None, ttl: float = APPROVAL_TTL_S, customer: str = ""):
         self.db = engine or db.connect("sqlite://")
         self.ttl = ttl
+        self.customer = customer  # every read and write is limited to this customer's rows
 
     def submit(self, tool: str, args: dict, reasons: list[str], summary: str = "") -> Pending:
         p = Pending(f"APR-{secrets.token_hex(4).upper()}", tool, dict(args), list(reasons), call_hash(tool, args), summary=summary)
         with self.db.begin() as c:
-            c.execute(text("INSERT INTO approvals (id, tool, args, reasons, digest, created_at, status, summary) "
-                           "VALUES (:id, :tool, :args, :reasons, :digest, :created, 'pending', :summary)"),
+            c.execute(text("INSERT INTO approvals (id, tool, args, reasons, digest, created_at, status, summary, customer) "
+                           "VALUES (:id, :tool, :args, :reasons, :digest, :created, 'pending', :summary, :cu)"),
                       {"id": p.id, "tool": tool, "args": json.dumps(p.args, default=str), "reasons": json.dumps(p.reasons),
-                       "digest": p.digest, "created": int(p.created), "summary": summary})
+                       "digest": p.digest, "created": int(p.created), "summary": summary, "cu": self.customer})
         return p
 
     def get(self, pid: str) -> Pending | None:
         with self.db.connect() as c:
             r = c.execute(text("SELECT id, tool, args, reasons, digest, created_at, status, decided_by, summary, release_at FROM approvals "
-                               "WHERE id = :id"), {"id": pid}).first()
+                               "WHERE id = :id AND customer = :cu"), {"id": pid, "cu": self.customer}).first()
         return None if r is None else Pending(r[0], r[1], json.loads(r[2]), json.loads(r[3]), r[4], float(r[5]), r[6], r[7], r[8] or "", r[9])
 
     def _update(self, sql: str, **params) -> bool:
-        """Run one conditional UPDATE; True if it changed the row (nobody got there first)."""
+        """Run one conditional UPDATE on this customer's row; True if it changed it (nobody got there first)."""
         with self.db.begin() as c:
-            return c.execute(text(sql), params).rowcount == 1
+            return c.execute(text(sql + " AND customer = :cu"), {**params, "cu": self.customer}).rowcount == 1
 
     def decide(self, pid: str, approve: bool, who: str, confirm: str | None = None) -> Pending:
         p = self.get(pid)
@@ -107,10 +108,10 @@ class ApprovalQueue:
         p = Pending(f"UND-{secrets.token_hex(4).upper()}", tool, dict(args), list(reasons), call_hash(tool, args), status="scheduled",
                     summary=summary, release_at=release_at)
         with self.db.begin() as c:
-            c.execute(text("INSERT INTO approvals (id, tool, args, reasons, digest, created_at, status, summary, release_at) "
-                           "VALUES (:id, :tool, :args, :reasons, :digest, :created, 'scheduled', :summary, :release)"),
+            c.execute(text("INSERT INTO approvals (id, tool, args, reasons, digest, created_at, status, summary, release_at, customer) "
+                           "VALUES (:id, :tool, :args, :reasons, :digest, :created, 'scheduled', :summary, :release, :cu)"),
                       {"id": p.id, "tool": tool, "args": json.dumps(p.args, default=str), "reasons": json.dumps(p.reasons),
-                       "digest": p.digest, "created": int(p.created), "summary": summary, "release": int(release_at)})
+                       "digest": p.digest, "created": int(p.created), "summary": summary, "release": int(release_at), "cu": self.customer})
         return p
 
     def defer(self, pid: str, tool: str, args: dict, release_at: float) -> bool:
@@ -120,7 +121,8 @@ class ApprovalQueue:
 
     def scheduled(self) -> list[Pending]:
         with self.db.connect() as c:
-            ids = [r[0] for r in c.execute(text("SELECT id FROM approvals WHERE status = 'scheduled' ORDER BY release_at, id"))]
+            ids = [r[0] for r in c.execute(text("SELECT id FROM approvals WHERE status = 'scheduled' AND customer = :cu ORDER BY release_at, id"),
+                                                {"cu": self.customer})]
         return [p for p in map(self.get, ids) if p]
 
     def undo(self, pid: str, who: str) -> bool:
@@ -137,10 +139,12 @@ class ApprovalQueue:
     def pending(self) -> list[Pending]:
         """Open requests. Lapsed ones aren't offered: nobody should see a button that can only fail."""
         with self.db.connect() as c:
-            ids = [r[0] for r in c.execute(text("SELECT id FROM approvals WHERE status = 'pending' ORDER BY created_at, id"))]
+            ids = [r[0] for r in c.execute(text("SELECT id FROM approvals WHERE status = 'pending' AND customer = :cu ORDER BY created_at, id"),
+                                                {"cu": self.customer})]
         return [p for p in map(self.get, ids) if p and time.time() - p.created <= self.ttl]
 
     def expire_pending(self) -> None:
         """Retire every open request (the demo console's reset); nothing is deleted."""
         with self.db.begin() as c:
-            c.execute(text("UPDATE approvals SET status = 'expired' WHERE status IN ('pending', 'scheduled')"))
+            c.execute(text("UPDATE approvals SET status = 'expired' WHERE status IN ('pending', 'scheduled') AND customer = :cu"),
+                      {"cu": self.customer})
