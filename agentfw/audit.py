@@ -71,12 +71,17 @@ class AuditLog:
     def unresolved(self) -> str | None:
         """Why money must stay frozen after a restart: an unknown outcome nobody has reconciled, or a
         payment that started and has no recorded end, because the process died in between.
-        Per customer, entries from before customers existed ('') count for everyone."""
+        A customer's own entries are checked on their own; entries from before customers existed ('')
+        are checked separately, so one operator reconcile (`python -m agentfw reconcile`) clears them for everyone."""
+        if self.customer is None:
+            return self._unresolved("SELECT entry FROM audit_log ORDER BY seq DESC", {})
+        own = self._unresolved("SELECT entry FROM audit_log WHERE customer = :c ORDER BY seq DESC", {"c": self.customer})
+        return own or self._unresolved("SELECT entry FROM audit_log WHERE customer = '' ORDER BY seq DESC", {})
+
+    def _unresolved(self, sql: str, params: dict) -> str | None:
         ended = False
-        sql = ("SELECT entry FROM audit_log ORDER BY seq DESC" if self.customer is None else
-               "SELECT entry FROM audit_log WHERE customer IN (:c, '') ORDER BY seq DESC")
         with self.db.connect() as c:
-            for (raw,) in c.execute(text(sql), {"c": self.customer}):
+            for (raw,) in c.execute(text(sql), params):
                 event = json.loads(raw)["event"]
                 if event == "reconciled":
                     return None

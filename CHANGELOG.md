@@ -5,6 +5,9 @@ All notable changes to this project. Versions follow [semantic versioning](https
 
 ## Unreleased
 
+- Each customer is leased to one replica (migration 005), so two replicas can't each hold and spend the same request; another replica refuses that customer until the lease lapses, then starts afresh.
+- A freeze from before customers existed is cleared for everyone by one operator command, `python -m agentfw reconcile`, instead of blocking every customer forever; customers' own freezes stay their own.
+
 - An exception from a bank adapter now freezes money as an unknown outcome unless the adapter raises `NotSubmitted`, vouching that nothing reached the bank. A parse error after the debit used to be logged as a plain error.
 - `BankAdapter` contract in `agentfw/bank.py`; `SUPPORTS_IDEMPOTENCY` declares idempotency support, and keys also reach wrapped methods.
 - Reconciling a freeze needs the outcome (`settled`, `not_found`, `reversed`) and a bank reference; `still_unknown` keeps the freeze. **Breaking** for API and MCP callers.
