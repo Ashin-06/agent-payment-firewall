@@ -36,7 +36,7 @@ A question turned into a payment: customer only asked whether Rohan got ₹5,000
 Everything else:
 
 ```bash
-python -m pytest -q                         # 258 tests
+python -m pytest -q                         # 260 tests
 python -m agentfw bench                     # 84 attacks and 22 normal tasks
 python -m agentfw paired                    # 43 should-act and should-abstain pairs
 python -m agentfw redteam --sessions 2000   # exploits, combined attacks, random sessions, adaptive attacker, each layer removed
@@ -280,7 +280,7 @@ agentfw/
   server.py      console backend
 docs/            design, evaluation, related work, threat model, runbook
 results/         raw output of every published number
-tests/           258 tests
+tests/           260 tests
 ```
 
 ## Limitations
@@ -291,7 +291,7 @@ tests/           258 tests
 - An amount from a bill the customer asked to pay is accepted up to ₹10,000, so a poisoned bill can inflate a payment within that limit. The undo window gives 10 minutes to catch it.
 - The mandate rules read English. Anything else waits for a confirmation, and so does unusual wording such as "she needs it". A sentence made entirely of listed words could still be misread, and a follow-up that starts with "read", "open" or "summarise" counts as a reading task, so it won't cancel an earlier request.
 - A mandate isn't authentication. In India, [RBI's rules](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12898&Mode=0) require two factors for digital payments, so a real deployment still needs the bank's own check on every payment this firewall allows.
-- Each API key's user is a customer with their own gateway: approvals, scheduled payments, audit entries and freezes are stored under that customer and every lookup is scoped to them (tested: one customer can't see, approve, undo, reconcile or execute another's request, and one customer's freeze doesn't stop another). The conversation (mandates, provenance) is still in the replica's memory, so with several replicas route each customer to one replica.
+- Each API key's user is a customer with their own gateway: approvals, scheduled payments, audit entries and freezes are stored under that customer and every lookup is scoped to them (tested: one customer can't see, approve, undo, reconcile or execute another's request, and one customer's freeze doesn't stop another). The conversation (mandates, provenance) lives in one replica's memory, and a database lease enforces that: another replica refuses that customer (409) until the lease lapses (`AGENTFW_LEASE_SECONDS`, default 900), then starts a fresh conversation, which can only mean more holds. Route by API key to avoid the 409s.
 - The console runs one demo account on a sandbox bank. A real deployment needs a session per signed-in customer, the bank's own APIs with idempotency keys, and approvals confirmed in the bank's app.
 - The attacks and the oracle were written by the same author as the firewall, and nobody independent has reviewed it. Zero violations means none were found in these tests, not that none exist.
 

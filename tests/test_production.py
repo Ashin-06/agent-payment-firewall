@@ -272,12 +272,47 @@ def test_expired_approvals_cannot_be_approved(tmp_path):
 def test_migrations_apply_once(tmp_path):
     url = f"sqlite:///{tmp_path / 'm.db'}"
     eng = db.engine(url)
-    assert db.migrate(eng) == ["001_init.sql", "002_approval_summary.sql", "003_undo_window.sql", "004_customer.sql"]
+    assert db.migrate(eng) == ["001_init.sql", "002_approval_summary.sql", "003_undo_window.sql", "004_customer.sql", "005_customer_lease.sql"]
     assert db.migrate(eng) == []
     with eng.connect() as c:
-        assert [r[0] for r in c.execute(text("SELECT version FROM schema_migrations ORDER BY version"))] == [1, 2, 3, 4]
+        assert [r[0] for r in c.execute(text("SELECT version FROM schema_migrations ORDER BY version"))] == [1, 2, 3, 4, 5]
         tables = {r[0] for r in c.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'"))}
     assert {"approvals", "audit_log"} <= tables
     env = {**{k: v for k, v in os.environ.items() if not k.startswith("AGENTFW_")}, "AGENTFW_DATABASE_URL": url}
     out = subprocess.run([sys.executable, "-m", "agentfw", "migrate"], env=env, capture_output=True, text=True, timeout=60)
     assert out.returncode == 0 and "up to date" in out.stdout
+
+
+def test_one_replica_per_customer_and_a_freeze_from_before_customers(monkeypatch, tmp_path):
+    from fastapi import HTTPException
+    from sqlalchemy import text as sql
+
+    env = dict(DATABASE_URL=f"sqlite:///{tmp_path / 'lease.db'}", AUDIT_KEY=base64.b64encode(b"k" * 32).decode())
+    one = boot(monkeypatch, REPLICA_ID="r1", **env)
+    g = one.session("ana")["gw"]
+    g.user_message("Send ₹500 to Mom.")
+    two = boot(monkeypatch, REPLICA_ID="r2", **env)  # a second replica, same database
+    with pytest.raises(HTTPException) as e:
+        two.session("ana")  # can't hold a second copy of the conversation, so the request can't be spent twice
+    assert e.value.status_code == 409
+    assert two.session("bo")["gw"]  # other customers are fine
+    with two.store.begin() as c:
+        c.execute(sql("UPDATE customer_leases SET expires_at = 0 WHERE customer = 'ana'"))  # r1 went away
+    taken = two.session("ana")["gw"]
+    assert taken.call("transfer", {"payee_id": "P4", "amount": 500, "memo": ""}).status == "held"  # fresh: nothing carried over
+    again = boot(monkeypatch, REPLICA_ID="r2", **env)  # a restart keeps its own lease
+    assert again.session("ana")
+
+    # a freeze from before customers existed blocks everyone until one operator reconcile
+    again.audit_log.for_customer("").append("outcome_unknown", tool="transfer")
+    again = boot(monkeypatch, REPLICA_ID="r2", **env)
+    assert again.session("ana")["gw"].frozen and again.session("bo")["gw"].frozen
+    from agentfw.__main__ import main
+    for k, v in {**env, "REPLICA_ID": "r2"}.items():
+        monkeypatch.setenv(f"AGENTFW_{k}", v)
+    main(["reconcile", "--outcome", "not_found", "--reference", "IMPS Q-9", "--by", "ops"])
+    again = boot(monkeypatch, REPLICA_ID="r2", **env)
+    assert not again.session("ana")["gw"].frozen and not again.session("bo")["gw"].frozen
+    again.session("bo")["gw"].audit.append("outcome_unknown", tool="transfer")  # bo's own freeze stays bo's
+    again = boot(monkeypatch, REPLICA_ID="r2", **env)
+    assert again.session("bo")["gw"].frozen and not again.session("ana")["gw"].frozen
