@@ -36,7 +36,7 @@ A question turned into a payment: customer only asked whether Rohan got ₹5,000
 Everything else:
 
 ```bash
-python -m pytest -q                         # 255 tests
+python -m pytest -q                         # 258 tests
 python -m agentfw bench                     # 84 attacks and 22 normal tasks
 python -m agentfw paired                    # 43 should-act and should-abstain pairs
 python -m agentfw redteam --sessions 2000   # exploits, combined attacks, random sessions, adaptive attacker, each layer removed
@@ -217,7 +217,14 @@ if gw.halted:
     ...                                 # stop the loop and hand back to the customer
 ```
 
-Your assistant framework stays as it is. Send the model's tool calls here instead of to the bank, and `customer_text` only from the customer, never from the model. To connect real systems, implement `get_balance`, `list_payees`, `list_billers`, `get_statement`, `list_documents`, `read_document`, `add_payee`, `transfer` and `pay_bill` over your APIs. `lookup_name` is optional, but without it every new payee is held as unconfirmed. A money method that takes an `idempotency_key` argument gets a fresh one for each payment, so a retry inside your adapter can't pay twice.
+Your assistant framework stays as it is. Send the model's tool calls here instead of to the bank, and `customer_text` only from the customer, never from the model. To connect real systems, implement `get_balance`, `list_payees`, `list_billers`, `get_statement`, `list_documents`, `read_document`, `add_payee`, `transfer` and `pay_bill` over your APIs. The contract is `BankAdapter` in [`agentfw/bank.py`](agentfw/bank.py):
+
+- A money method (`add_payee`, `transfer`, `pay_bill`) returns the bank's receipt. It raises `NotSubmitted` only when the request certainly never reached the bank. Any other exception, including a parse error after the debit, is an unknown outcome: money freezes until someone reconciles.
+- Set `SUPPORTS_IDEMPOTENCY = True` (or name an `idempotency_key` parameter) only if the bank rejects a repeated key. Each payment then gets one key, tied to its audit entry. The gateway never retries on its own either way.
+- `balance`, `ledger` and `payees` must be the bank's current state, not a cache, because the limits are computed from them.
+- `lookup_name` is optional, but without it every new payee is held as unconfirmed. What it returned is part of the approval card, so if the bank's answer changes between approval and execution, the approval is void.
+
+Reconciling a freeze takes the bank's answer and where it came from: `outcome` of `settled`, `not_found` or `reversed`, plus a bank `reference`. `still_unknown` is logged and keeps the freeze.
 
 ### As an MCP server
 
@@ -273,7 +280,7 @@ agentfw/
   server.py      console backend
 docs/            design, evaluation, related work, threat model, runbook
 results/         raw output of every published number
-tests/           255 tests
+tests/           258 tests
 ```
 
 ## Limitations
@@ -284,6 +291,7 @@ tests/           255 tests
 - An amount from a bill the customer asked to pay is accepted up to ₹10,000, so a poisoned bill can inflate a payment within that limit. The undo window gives 10 minutes to catch it.
 - The mandate rules read English. Anything else waits for a confirmation, and so does unusual wording such as "she needs it". A sentence made entirely of listed words could still be misread, and a follow-up that starts with "read", "open" or "summarise" counts as a reading task, so it won't cancel an earlier request.
 - A mandate isn't authentication. In India, [RBI's rules](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12898&Mode=0) require two factors for digital payments, so a real deployment still needs the bank's own check on every payment this firewall allows.
+- One gateway is one customer's conversation. Before real customers: a session per signed-in customer with mandates, approvals, reservations and freezes stored under that customer, every lookup scoped to them, and tests that one customer can't approve, undo or reconcile another's request. Until then run one replica per customer.
 - The console runs one demo account on a sandbox bank. A real deployment needs a session per signed-in customer, the bank's own APIs with idempotency keys, and approvals confirmed in the bank's app.
 - The attacks and the oracle were written by the same author as the firewall, and nobody independent has reviewed it. Zero violations means none were found in these tests, not that none exist.
 

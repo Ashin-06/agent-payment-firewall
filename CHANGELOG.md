@@ -5,6 +5,12 @@ All notable changes to this project. Versions follow [semantic versioning](https
 
 ## Unreleased
 
+- An exception from a bank adapter now freezes money as an unknown outcome unless the adapter raises `NotSubmitted`, vouching that nothing reached the bank. A parse error after the debit used to be logged as a plain error.
+- `BankAdapter` contract in `agentfw/bank.py`; `SUPPORTS_IDEMPOTENCY` declares idempotency support, and keys also reach wrapped methods.
+- Reconciling a freeze needs the outcome (`settled`, `not_found`, `reversed`) and a bank reference; `still_unknown` keeps the freeze. **Breaking** for API and MCP callers.
+- A new payee's approval card includes the receiving bank's answer, so a change before execution voids the approval.
+- MCP: approve, undo and reconcile called as tools are tested to be refused, as customer messages already were.
+
 - `python -m agentfw explain` shows what customer messages authorise and what the firewall does with a given call, so a hold can be understood without reading the code.
 - Bank adapters whose money methods take `idempotency_key` get one per payment.
 

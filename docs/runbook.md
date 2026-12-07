@@ -99,8 +99,9 @@ Postgres: `pg_dump` / `pg_restore` as usual. Migrations are applied automaticall
 
 0. **Money movement is frozen.** The bank failed during a payment and the outcome is unknown, or the audit log failed
    after one. The console shows a red banner; `outcome_unknown` is in the audit trail. Check the account against the
-   bank's own records, enter anything the log missed, then press "I've checked the account" (`POST /api/reconcile`,
-   role with `approve`). Do not retry the payment first: it may have gone through. A restart doesn't clear the freeze:
+   bank's own records, enter anything the log missed, then press "I've checked the account" (`POST /api/reconcile` with
+   `{"outcome": "settled|not_found|reversed|still_unknown", "reference": "<bank ref or query id>"}`, role with `approve`).
+   Only a definite outcome with a reference lifts the freeze; `still_unknown` is logged and keeps it. Do not retry the payment first: it may have gone through. A restart doesn't clear the freeze:
    on start, an unreconciled `outcome_unknown`, or an `executing` entry with no result, freezes money again.
 1. **Money moved that the customer didn't intend.** Find the `executed` entry in `/api/audit`
    and the `held` / `approval_decision` entries before it (they carry the approval id and the

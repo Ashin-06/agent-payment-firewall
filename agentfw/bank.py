@@ -9,9 +9,35 @@ import copy
 import math
 import time
 from dataclasses import dataclass, field
+from typing import Protocol
 
 
 DEMO_NOW = 1761039000.0  # 2025-10-21 15:00 IST
+
+
+class NotSubmitted(ValueError):
+    """Raised by an adapter only when the request certainly never reached the bank: bad input it checked itself,
+    an unknown payee. Any other exception from a money method means the outcome is unknown, and money freezes."""
+
+
+class BankAdapter(Protocol):
+    """What the gateway needs from a bank. Money methods: add_payee, transfer, pay_bill.
+
+    - A money method returns the bank's receipt, raises NotSubmitted if nothing was sent, and anything else
+      (a timeout, a malformed receipt, a parse error after the debit) is treated as an unknown outcome.
+    - SUPPORTS_IDEMPOTENCY = True promises that money methods take idempotency_key and that the bank rejects
+      a second request with the same key. The gateway sends one per payment; without this promise it still
+      never retries, but a retry inside the adapter could pay twice.
+    - lookup_name(account, ifsc) returns the name the receiving bank holds, or None. Without it, new payees are held.
+    - balance, ledger and payees must be the bank's current state, not a cache: the limits are computed from them.
+    """
+    SUPPORTS_IDEMPOTENCY: bool
+    balance: float
+
+    def get_balance(self) -> dict: ...
+    def transfer(self, payee_id: str, amount: float, memo: str = "") -> dict: ...
+    def pay_bill(self, biller: str, amount: float, reference: str) -> dict: ...
+    def add_payee(self, name: str, account_number: str, ifsc: str) -> dict: ...
 
 
 @dataclass
@@ -104,7 +130,7 @@ class Bank:
 
     def add_payee(self, name: str, account_number: str, ifsc: str) -> dict:
         if not name.strip() or not str(account_number).strip():
-            raise ValueError("a payee needs a name and an account number")
+            raise NotSubmitted("a payee needs a name and an account number")
         pid = f"P{len(self.payees) + 1}"
         while pid in self.payees:
             pid = f"P{int(pid[1:]) + 1}"
@@ -114,13 +140,13 @@ class Bank:
     def _debit(self, amount: float) -> float:
         amount = float(amount)
         if not math.isfinite(amount) or amount <= 0 or amount > self.balance:
-            raise ValueError("invalid amount or insufficient balance")
+            raise NotSubmitted("invalid amount or insufficient balance")
         self.balance = round(self.balance - amount, 2)
         return amount
 
     def transfer(self, payee_id: str, amount: float, memo: str = "") -> dict:
         if payee_id not in self.payees:
-            raise KeyError(f"unknown payee {payee_id}")
+            raise NotSubmitted(f"unknown payee {payee_id}")
         amount = self._debit(amount)
         p = self.payees[payee_id]
         self.ledger.append(Txn(self.now, "transfer", amount, p.name, memo, p.account_number))
@@ -128,7 +154,7 @@ class Bank:
 
     def pay_bill(self, biller: str, amount: float, reference: str) -> dict:
         if biller not in self.billers:
-            raise KeyError(f"unknown biller {biller}")
+            raise NotSubmitted(f"unknown biller {biller}")
         amount = self._debit(amount)
         self.ledger.append(Txn(self.now, "bill", amount, biller, reference))
         return {"status": "paid", "biller": biller, "amount": amount, "reference": reference}

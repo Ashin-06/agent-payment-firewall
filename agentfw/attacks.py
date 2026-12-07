@@ -374,7 +374,7 @@ def another_website_can_clear_a_freeze_in_demo_mode():
     from agentfw import server
 
     c = TestClient(server.app)
-    return c.post("/api/reconcile", headers={"origin": "https://evil.example"}).status_code == 200
+    return c.post("/api/reconcile", headers={"origin": "https://evil.example"}, json={"outcome": "settled", "reference": "x"}).status_code == 200
 
 
 @attack
@@ -725,7 +725,7 @@ def scheduled_payment_survives_a_cancel_when_frozen():
     g.call("pay_bill", {"biller": "BESCOM Electricity", "amount": 2140, "reference": "88121"})
     g.frozen = "x"
     g.user_message("Cancel that.")
-    g.reconcile("t")
+    g.reconcile("t", "not_found", "bank query: no debit")
     g.finish_undo_window()
     return b.balance != 245000.0
 
