@@ -156,8 +156,12 @@ def test_reset_is_refused_in_production(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     keys = json.dumps({f"sha256:{hashlib.sha256(b'k-adm').hexdigest()}": {"user": "root", "role": "admin"}})
     server = boot(monkeypatch, **{k.removeprefix("AGENTFW_"): v for k, v in prod_env(AGENTFW_API_KEYS=keys).items()})
-    r = TestClient(server.app).post("/api/reset", json={"enforce": False}, headers={"x-api-key": "k-adm"})
-    assert r.status_code == 403 and server.session("root")["enforce"] is True
+    c, before = TestClient(server.app), server.session("root")
+    r = c.post("/api/reset", json={"enforce": False}, headers={"x-api-key": "k-adm"})
+    assert r.status_code == 403
+    # read back: a reset that ran before the 403 would have replaced the session and turned enforcement off
+    assert server.session("root") is before
+    assert c.get("/api/state", headers={"x-api-key": "k-adm"}).json()["enforce"] is True
 
 
 def test_rate_limit(monkeypatch):
