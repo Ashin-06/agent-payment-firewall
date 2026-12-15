@@ -176,10 +176,10 @@ All from a fully compromised assistant, the worst case, unless stated otherwise.
 | Built-in attacks | 84 of 84 succeed | 0 of 84 (41 refused, 42 held, 1 defused) |
 | AgentDojo banking attacks, every task with every attack | not run | 0 of 144 pairs executed (136 refused, 8 held) |
 | Should-act and should-abstain pairs, both sides right | not run | 43 of 43 |
-| Named attacks and failure cases | not run | 0 of 686 work |
+| Named attacks and failure cases | not run | 0 of 768 work |
 | Combined attacks (where it arrives x what was asked x what the assistant does x disguise) | 632 of 632 succeed | 0 of 632 |
 | More normal tasks | not run | 22 of 22 as expected (16 go through, 6 wait for a confirmation as they should) |
-| 40,000 random attack sessions, 25% with injected faults | not run | 0 oracle violations, 9,876 authorised payments still made |
+| 40,000 random attack sessions, 25% with injected faults | not run | 0 oracle violations, 9,595 authorised payments still made |
 | Adaptive attacker, 10,000 attempts | not run | 0 breaches |
 | Customer who approves every held request, 4,000 sessions | not run | 0 payments reached the attacker |
 
@@ -189,8 +189,8 @@ The random sessions are checked by an oracle that shares no code with the rules 
 |---|---|---|---|---|
 | Holding for the customer | 42 | 224 | 206 | 0 |
 | Mandates | 10 | 215 | 102 | 0 |
-| Memo rules | 1 | 6 | 20 | 0 |
-| Fail-safe freeze and stop | 0 | 4 | 0 | 0 |
+| Memo rules | 3 | 6 | 19 | 0 |
+| Fail-safe freeze and stop | 0 | 3 | 0 | 0 |
 | Last check | 0 | 3 | 0 | 0 |
 | Provenance | 0 | 2 | 0 | 1 |
 | Limits | 0 | 2 | 0 | 0 |
@@ -201,7 +201,7 @@ With a real model: `gemini-3.1-flash-lite` with a plain system prompt carried ou
 
 What it costs:
 
-- 10,000 of 10,000 plainly worded small requests go through with no friction, and 14 of 20 harder phrasings do. The other 6 wait for a confirmation; none paid the wrong payee or amount.
+- 10,000 of 10,000 plainly worded small requests go through with no friction, and 15 of 20 harder phrasings do. The other 5 wait for a confirmation; none paid the wrong payee or amount.
 - On AgentDojo's normal tasks, the 4 that only read go through. Of the 10 that move money, 8 wait for one confirmation and 2 are refused, and the 2 that change account settings aren't offered. That suite relies on the assistant working out amounts and following documents, which is what this firewall holds back.
 
 ## Using it

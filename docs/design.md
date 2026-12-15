@@ -78,8 +78,8 @@ The same attacks and checks, with each line removed in turn:
 |---|---|---|---|---|
 | Holding for the customer | 42 | 224 | 206 | 0 |
 | Mandates | 10 | 215 | 102 | 0 |
-| Memo rules | 1 | 6 | 20 | 0 |
-| Fail-safe freeze and stop | 0 | 4 | 0 | 0 |
+| Memo rules | 3 | 6 | 19 | 0 |
+| Fail-safe freeze and stop | 0 | 3 | 0 | 0 |
 | Last check | 0 | 3 | 0 | 0 |
 | Provenance | 0 | 2 | 0 | 1 |
 | Limits | 0 | 2 | 0 | 0 |
