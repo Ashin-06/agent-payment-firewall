@@ -91,17 +91,18 @@ let shown = "";
 async function refresh() {
   const sr = await api("/api/state");
   const s = await sr.json();
-  if (!sr.ok) { $("pending").innerHTML = shown = `<p class="reason">${esc(s.detail)}</p>`; return; }
+  if (!sr.ok) { shown = ""; $("pending").innerHTML = `<p class="reason">${esc(s.detail)}</p>`; return; }
   $("enforce").checked = s.enforce;
   $("frozen").style.display = s.frozen ? "flex" : "none";
   $("frozen-why").textContent = s.frozen ? "Money movement is frozen: " + s.frozen : "";
-  const held = s.pending.length ? s.pending.map((p) => `
+  const held = JSON.stringify(s.pending);  // redrawing every 15 s would wipe what is being typed
+  if (held !== shown) $("pending").innerHTML = s.pending.length ? s.pending.map((p) => `
     <div class="pending"><div class="what">${esc(p.summary || (p.tool + " " + JSON.stringify(p.args)))}</div>
       ${p.reasons.map((r) => `<div class="reason">${esc(r.replace(/^\[\w+\]\s*/, ""))}</div>`).join("")}
       ${p.confirm ? `<label class="reason">Type the last 4 characters of the account number above to approve: <input data-confirm maxlength="8" size="6" autocomplete="off"></label>` : ""}
       <div style="margin-top:8px;display:flex;gap:8px"><button class="approve" data-id="${esc(p.id)}" data-ok="1">Approve</button><button class="deny" data-id="${esc(p.id)}" data-ok="0">Decline</button></div>
     </div>`).join("") : '<p class="reason">Nothing pending.</p>';
-  if (held !== shown) $("pending").innerHTML = shown = held;  // redrawing every 15 s would wipe what is being typed
+  shown = held;
   $("scheduled").innerHTML = s.scheduled.length ? s.scheduled.map((p) => `
     <div class="pending"><div class="what">${esc(p.summary)}</div>
       <div class="reason">Goes out in about ${esc(Math.ceil(p.seconds_left / 60))} min unless you undo it.</div>

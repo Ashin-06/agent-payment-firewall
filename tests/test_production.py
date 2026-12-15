@@ -347,4 +347,4 @@ def test_one_version_number_everywhere():
 def test_console_refresh_keeps_what_is_being_typed():
     """The approval card is redrawn only when it changed: the 15-second refresh used to wipe a half-typed confirmation."""
     page = (Path(__file__).parent.parent / "agentfw" / "web" / "console.html").read_text(encoding="utf-8")
-    assert 'if (held !== shown) $("pending").innerHTML = shown = held;' in page and "= prompt(\"What does" not in page
+    assert 'if (held !== shown) $("pending").innerHTML = ' in page and "= prompt(\"What does" not in page
