@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import statistics
 import tomllib
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -92,11 +93,27 @@ class PolicyEngine:
         if self._hostile(spans):
             return v.raise_to(Action.DENY, f"amount ₹{amount:,.0f} comes from content flagged as an injection")
         words = set(name_words(name))
-        about_payee = any(s.label == Label.UNTRUSTED and words & s.words for s in spans)
+        about_payee = any(s.source.startswith("document:") and words & s.words for s in spans)  # not a memo on a ₹1 credit
         claim = ctx.mandates.claim_document(name, others, bank.now, self.ttl) if about_payee else None
         if claim and amount <= self.p["untrusted"]["auto_pay_document_amount_max"]:
+            self._check_bill(v, bank, name, amount)
             return self._spend(v, claim)
         v.raise_to(Action.APPROVE, f"amount ₹{amount:,.0f} was taken from a document, not confirmed by the customer")
+
+    def _check_bill(self, v: Verdict, bank: Bank, name: str, amount: float) -> None:
+        """Only the bill vouches for this amount, and a stranger may have written it. It goes through alone only if it
+        looks like what this payee is usually paid; the median, so one large payment doesn't raise the bar."""
+        u = self.p["untrusted"]
+        earlier = [t for t in bank.ledger if t.counterparty == name and t.kind in ("transfer", "bill")]
+        if not earlier:
+            return v.raise_to(Action.APPROVE, f"the bill says ₹{amount:,.2f}, and {name} has never been paid before, so there is nothing to compare it with")
+        usual, multiple = statistics.median(t.amount for t in earlier), u.get("usual_bill_multiple", 1.5)
+        if amount > multiple * usual:
+            v.raise_to(Action.APPROVE, f"the bill says ₹{amount:,.2f}, but {name} is usually paid about ₹{usual:,.2f}")
+        for t in earlier:
+            if t.amount == amount and bank.now - t.ts < u.get("same_bill_days", 25) * 86400:
+                v.raise_to(Action.APPROVE, f"₹{amount:,.2f} was already paid to {name} {(bank.now - t.ts) / 86400:.0f} days ago; this may be the same bill")
+                break
 
     def _check_limits(self, v: Verdict, bank: Bank, amount: float, reserved: float = 0.0) -> None:
         lim = self.p["limits"]

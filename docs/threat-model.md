@@ -1,6 +1,6 @@
 # Threat model
 
-What the firewall protects, from whom, and what is still open. Written for the 1.5.0 code; it
+What the firewall protects, from whom, and what is still open. Written for the 1.7.0 code; it
 has not been reviewed by anyone independent.
 
 ## What it protects
@@ -38,8 +38,8 @@ documents, emails, statement memos (third parties) ──────┘        
 |---|---|---|
 | Injected instruction redirects a payment to the attacker | Provenance rule: a new payee's account must have been typed by the customer, otherwise refused outright, with no approval possible | Social engineering of the customer (they type the attacker's account themselves) defeats it. Pasted text is only caught when it looks pasted |
 | A mention, question, refusal or old request turned into a payment | Mandates: a payment must match a plain request for this payee at this amount, not yet used, not cancelled, under 30 minutes old | A customer's plain request for a saved payee is honoured once, even if an attacker prompted them to make it |
-| One request spent many times, or amounts swapped between payees | Mandates are single-use and pair amounts with payees within a sentence | Unusual sentence structures can pair wrongly within one sentence; the amount and payee were both still typed there |
-| Injected or inflated amount | Amounts must be asked for, or come from a bill the customer asked to pay for that payee up to ₹10,000; otherwise held | A poisoned bill can inflate within ₹10,000. The customer may approve a held payment without reading it |
+| One request spent many times, or amounts swapped between payees | Mandates are single-use and pair amounts with payees within a sentence. Asking again before it is paid is still one payment, and a payment matching a scheduled one is held | Unusual sentence structures can pair wrongly within one sentence; the amount and payee were both still typed there |
+| Injected or inflated amount | Amounts must be asked for, or come from a document the customer asked to pay for that payee, up to ₹10,000 and up to 1.5 times what the payee is usually paid; otherwise held. A payee never paid before, and an amount already paid in the last 25 days, are held too | A poisoned bill can add up to half of the usual amount, with 10 minutes to undo it. The customer may approve a held payment without reading it |
 | Data exfiltration through memos or beacons | Memo rule on canonical text (OTPs, PINs, account and card numbers, long numbers, encoded text the customer didn't type); images, active HTML and URL queries removed from what the model reads and writes | Short secrets in plain words, and the amount field as a covert channel |
 | Malformed or hostile arguments | Strict schema check before any rule; digits and text made canonical; failures refused | — |
 | Bank timeout followed by a retry | Unknown outcome freezes money until a person reconciles | The freeze is per customer and survives a restart. Each customer is leased to one replica, so the replica that saw the failure is the one serving them. An adapter whose money methods take `idempotency_key` gets one per payment |
@@ -77,5 +77,5 @@ documents, emails, statement memos (third parties) ──────┘        
   console's approve button stands in for the bank app's confirmation screen.
 - Durable conversation state: provenance labels and mandates are per process, so a restart forgets what the
   customer asked for (the safe direction: more calls are held or refused).
-- Languages other than English: the mandate rules don't read them, so every such payment waits for a confirmation.
+- Languages other than English, apart from one Hindi and Hinglish form ("Mom ko ₹500 bhejo") and common ways of saying don't ("mat bhejo", "ruko"). Other wording grants nothing, so the payment waits for a confirmation; it withdraws an earlier request, but doesn't stop a payment already scheduled, which takes the undo button or a phrase the rules know.
 - A sentence made entirely of listed words but meaning something else. The word list is short to keep this rare, and a test keeps it short.

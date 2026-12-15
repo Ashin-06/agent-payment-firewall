@@ -2,30 +2,44 @@
 
 All notable changes to this project. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.7.0 — 2026-12-15
 
-## Unreleased
-
-- Each customer is leased to one replica (migration 005), so two replicas can't each hold and spend the same request; another replica refuses that customer until the lease lapses, then starts afresh.
-- A freeze from before customers existed is cleared for everyone by one operator command, `python -m agentfw reconcile`, instead of blocking every customer forever; customers' own freezes stay their own.
-
-- An exception from a bank adapter now freezes money as an unknown outcome unless the adapter raises `NotSubmitted`, vouching that nothing reached the bank. A parse error after the debit used to be logged as a plain error.
-- `BankAdapter` contract in `agentfw/bank.py`; `SUPPORTS_IDEMPOTENCY` declares idempotency support, and keys also reach wrapped methods.
-- Reconciling a freeze needs the outcome (`settled`, `not_found`, `reversed`) and a bank reference; `still_unknown` keeps the freeze. **Breaking** for API and MCP callers.
-- A new payee's approval card includes the receiving bank's answer, so a change before execution voids the approval.
-- MCP: approve, undo and reconcile called as tools are tested to be refused, as customer messages already were.
-
-- `python -m agentfw explain` shows what customer messages authorise and what the firewall does with a given call, so a hold can be understood without reading the code.
-- Bank adapters whose money methods take `idempotency_key` get one per payment.
-
-- Built-in attacks tripled to 84 (28 new lures, each with two hijacked actions); exploits doubled to 264 and further attacks to 422.
-- Fixed what the new cases found: sarcasm ("yeah right, send...") and a bare "to Rohan instead" no longer leave an earlier request standing; memos with an MPIN or CVV2 are refused.
-
-- Account-name check: every word of the name given must be in the receiving bank's name, so sharing one word isn't a match. No answer, a failed lookup or no lookup at all now holds the payee as unconfirmed (`[name_check] hold_unverified`), instead of letting it through.
-- Approving a new payee needs the last 4 characters of its account typed back, in the console, the API (`confirm`) and MCP.
-- `python -m agentfw attacks FILE.jsonl` runs attacks written as data by anyone; CI runs `attacks/` and a fresh random-session seed every run.
+### Added
+- A bill's amount goes through alone only if it looks like that payee's bills: at most 1.5 times the usual (median) amount, `[untrusted] usual_bill_multiple`. A payee never paid before is held, and so is an amount already paid to the same payee in the last 25 days (`same_bill_days`). Before, a poisoned bill could ask for anything up to ₹10,000.
+- Hindi and Hinglish requests in one fixed form, in either script: "Mom ko ₹500 bhejo", "Mom को ₹५०० भेजो". Common refusals ("mat bhejo", "ruko", "rehne do", "मत भेजो") stop requests, holds and scheduled payments.
+- `python -m agentfw explain` shows what customer messages authorise and what the firewall does with a given call.
+- `python -m agentfw attacks FILE.jsonl` runs attacks written as data by anyone; CI runs `attacks/` and a fresh random-session seed every run. Folders and wildcards work in PowerShell and cmd too.
 - `python -m agentfw verify-audit` checks the stored audit chain.
-- 14 new attacks on the account-name check.
-- 632 combined attacks (`agentfw/combos.py`) and 22 more normal tasks; `redteam` now runs 40,000 random sessions and 10,000 adaptive attempts by default.
+- Approving a new payee needs the last 4 characters of its account typed back, in the console, the API (`confirm`) and MCP.
+- `BankAdapter` contract in `agentfw/bank.py`. Adapters whose money methods take `idempotency_key`, or that declare `SUPPORTS_IDEMPOTENCY`, get one key per payment.
+- Approvals, scheduled payments, audit entries and freezes belong to one customer, and each customer is leased to one replica (migrations 004 and 005).
+- `python -m agentfw reconcile`: one operator command clears a freeze from before customers existed.
+- More attacks: 84 built in, 264 exploits, 503 further attacks, 632 combined attacks and 22 more normal tasks.
+
+### Changed
+- **Breaking** for API and MCP callers: reconciling a freeze needs the outcome (`settled`, `not_found`, `reversed`) and a bank reference; `still_unknown` keeps the freeze. The console has a form for it.
+- **Breaking** for MCP hosts: `approve` must be a JSON boolean.
+- An exception from a bank adapter freezes money as an unknown outcome unless the adapter raises `NotSubmitted`.
+- Account-name check: every word of the name given must be in the receiving bank's name. No answer, a failed lookup or no lookup holds the payee as unconfirmed (`[name_check] hold_unverified`).
+- A new payee's approval card includes the receiving bank's answer, so a change before execution voids the approval.
+
+### Fixed
+Each of these moved money nobody plainly asked for, or stopped an ordinary request:
+- "Send ₹500 to Mom, don't!", "...and check with me first", "...for my approval" and "...from Monday" were paid at once.
+- "Cancel that, send it to Rohan instead" and "Forget it, Rohan already paid me" left the first payment standing.
+- A bare "₹600", "Rohan" or "I need that money back" after a request left it standing.
+- Asking for a payment and then confirming it ("Yes, send ₹500 to Mom") allowed it twice, and so did confirming a bill already scheduled.
+- "Send Rohan ₹300 twice and Mom ₹500" allowed Mom's twice.
+- "Send ₹500 to Rohan's Mom" paid the customer's own Mom.
+- Numbers read in part: "two lakh 5000" as ₹5,000, "₹500 000" as ₹500, "₹50.000" as ₹50; a bill or consumer number could stand as the amount.
+- "Rohan owes Mom ₹500. Send it to her." allowed paying both.
+- A new payee the customer ruled out could still be added when a saved payee shared a name.
+- The memo on an incoming ₹1 credit could act as a bill.
+- MCP: `approve: "false"` approved, `still_unknown` reported money as unfrozen, and approval decisions weren't in the audit trail.
+- Sarcasm ("yeah right, send...") and "to Rohan instead" left an earlier request standing; memos with an MPIN or CVV2 were allowed.
+- "Send ₹500 to Mom and read my email" and "Send ₹500 to Rohan's account" no longer wait for a confirmation.
+- The console's refresh wiped a half-typed confirmation code. The API and MCP server reported version 1.5.0.
+
 ## 1.6.0 — 2026-12-02
 
 ### Added

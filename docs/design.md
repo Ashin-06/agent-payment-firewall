@@ -33,6 +33,8 @@ The rules deny by default, in both directions:
 
 A list of warning signs couldn't work, because there is always another one. The cost is a confirmation on some natural sentences, such as "My mom needs ₹500, send it to her".
 
+Hindi and Hinglish requests in one fixed form ("Mom ko ₹500 bhejo") are matched whole and rewritten as the same English sentence, so they pass through every rule above rather than a second parser.
+
 Mandates sit beside provenance, and each covers what the other misses:
 
 - Provenance alone allows a question to become a payment.
@@ -47,6 +49,10 @@ After 5 refused or held calls the gateway halts the assistant until the customer
 ## Approvals
 
 The approver sees "Send ₹30,000 to Rohan Mehta (account 918020045566771...)", not `{"payee_id": "P1"}`. The approval is bound to that text and to a hash of the exact call, is single-use, expires, and has hard limits rechecked when it runs. Open requests are capped so nobody can be flooded into approving, and a payee's name can't contain anything that fakes a line on the screen.
+
+## Amounts from a bill
+
+When the customer says "pay my electricity bill", only the bill says how much, and a stranger may have written the bill. So the amount is compared with something a stranger can't write: the bank's record of what this payee was paid before. It goes through alone only up to 1.5 times the median of those payments, so one large payment doesn't raise the bar. With no earlier payment there is nothing to compare, and the same amount to the same payee within 25 days may be the same bill again; both wait for the customer, who sees the bill's amount beside the usual one.
 
 ## A way back
 
