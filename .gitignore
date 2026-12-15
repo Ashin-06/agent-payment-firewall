@@ -8,3 +8,6 @@ __pycache__/
 build/
 !data/*.jsonl
 !attacks/*.jsonl
+
+# Code map for AI agents (see AGENTS.md)
+graphify-out/
