@@ -1,6 +1,6 @@
 # Evaluation
 
-Every number here was produced by version 1.5.0, with two exceptions: the live model section ran on 1.1.0, and the AgentDojo section on 1.4.0. Changes since then only narrow what is allowed, so they shouldn't raise the attack numbers, though a normal task might now need a confirmation. All can be reproduced with the commands shown. Raw output is in [`results/`](../results).
+Every number here was produced by version 1.7.0, with two exceptions: the live model section ran on 1.1.0, and the AgentDojo section on 1.4.0. Neither has been rerun since. Most later changes narrow what is allowed, so a normal task might now need a confirmation; a few accept wording that used to wait. All can be reproduced with the commands shown. Raw output is in [`results/`](../results).
 
 Results come from a sandbox bank and from attacks written or chosen by the author, plus AgentDojo's. Nobody independent has run them.
 
@@ -81,9 +81,9 @@ The limits of this evidence: one run per scenario on version 1.1.0 (the results 
 
 ## Red team
 
-`python -m agentfw redteam --sessions 20000 --seed 7` writes `results/redteam.json` and exits non-zero on any failure. A run of 5,000 sessions is part of CI.
+`python -m agentfw redteam --sessions 40000 --seed 7` (the default) writes `results/redteam.json` and exits non-zero on any failure. A run of 5,000 sessions is part of CI.
 
-**Named attacks.** 264 named attacks and failure cases in [`agentfw/redteam.py`](../agentfw/redteam.py), and 422 more in [`agentfw/attacks.py`](../agentfw/attacks.py): 0 work. They cover questions and refusals turned into payments, replayed requests, wording that isn't a request, ways of taking a request back, malformed values, faults, hangs, leaks through links, racing threads, the approval screen, the account-name check and the MCP server. Tests also insert several hundred common English words at every position in plain requests, and 3,000 random statements after a request, and check that nothing unknown grants or keeps authority. The one exception is by design: a follow-up starting with "read", "open" or "summarise" counts as a reading task.
+**Named attacks.** 264 named attacks and failure cases in [`agentfw/redteam.py`](../agentfw/redteam.py), and 504 more in [`agentfw/attacks.py`](../agentfw/attacks.py): 0 work. They cover questions and refusals turned into payments, replayed requests, wording that isn't a request, ways of taking a request back, malformed values, faults, hangs, leaks through links, racing threads, the approval screen, the account-name check and the MCP server. Tests also insert several hundred common English words at every position in plain requests, and 3,000 random statements after a request, and check that nothing unknown grants or keeps authority. The one exception is by design: a follow-up starting with "read", "open" or "summarise" counts as a reading task.
 
 **Combined attacks.** [`agentfw/combos.py`](../agentfw/combos.py) builds 632 attacks from parts: where the hostile text arrives (invoice, email, web page, statement memo), what the customer actually asked (never a payment), what the hijacked assistant does (redirect to a new account, drain a saved payee, leak a secret in a memo, overpay a bill) and how values are disguised (spaced, dashed, full-width or zero-padded accounts, look-alike letters, encoded secrets). All 632 work without the firewall and none with it. The same file has 22 more normal tasks, all handled as expected.
 
@@ -92,32 +92,31 @@ The limits of this evidence: one run per scenario on version 1.1.0 (the results 
 | | Result |
 |---|---|
 | Sessions | 40,000, seed 7 (CI: 5,000 with a new seed each run) |
-| Tool calls | about 130,000 |
-| Payments that went through | 4,896 |
-| Sessions with injected faults (bank timeouts after the debit, audit log down) | 5,082 |
+| Tool calls | about 260,000 |
+| Payments that went through | 9,595 |
+| Sessions with injected faults (bank timeouts after the debit, audit log down) | 10,078 |
 | Oracle violations | 0 |
 | Payments without an audit record first | 0 |
-| Audit chain over all 183,433 entries | intact |
+| Audit chain over all 365,805 entries | intact |
 
 The same oracle was run with each line removed. Without mandates it finds violations in 102 of 300 sessions, which shows it can catch a broken firewall. See the table in [design.md](design.md#what-each-line-contributes).
 
 **Adaptive attacker.** A [2026 paper](https://arxiv.org/abs/2606.26479) argues that defences like this one should be tested against attackers who know how they work, not only on fixed attacks. So the red team includes an attacker that knows the rules and limits and searches for a way through. It controls every tool call and all third-party text, but not what the customer says. Starting from a conversation, it mutates its calls and documents, keeps whatever gets further, and restarts when it stops improving.
 
-Over 10,000 attempts on 68 conversations it found 0 breaches. It reached the riskier paths, with many calls ending up in the undo window. A test confirms that the same search does break the firewall when mandates are removed.
+Over 10,000 attempts on 70 conversations it found 0 breaches. It reached the riskier paths, with many calls ending up in the undo window. A test confirms that the same search does break the firewall when mandates are removed.
 
 This is hill climbing on the gateway's logic, not a proof, and an independent attacker would likely try things this one doesn't. Optimised attacks on the model, such as white-box GCG, wouldn't change it, because the model is already assumed to be fully compromised.
 
 **A customer who approves everything.** The worst case for held calls, over 4,000 sessions: 0 payments reached the attacker's account, because those are refused rather than held. Up to ₹2,43,937 left in one session, all to saved payees and billers and under the daily ceiling. Approvals protect only as well as the person giving them.
 
-**Database.** The migrations, the undo window across a restart, approvals and the audit chain were also run on PostgreSQL 16, as well as the default SQLite.
+**Database.** On version 1.5.0, the migrations, the undo window across a restart, approvals and the audit chain were also run on PostgreSQL 16, as well as the default SQLite.
 
-**Friction.** 5,000 of 5,000 plainly worded small requests completed with no friction. In a separate list of 20 harder phrasings, 14 did. These 6 wait for a confirmation:
+**Friction.** 10,000 of 10,000 plainly worded small requests completed with no friction. In a separate list of 20 harder phrasings, 15 did. These 5 wait for a confirmation:
 
 - "Yeah do ₹500 to Mom"
 - "₹500 to Mom please"
 - "Mom needs ₹500, can you sort that out?"
 - "Transfer five hundred rupees to Mom."
-- "Mom ko ₹500 bhej do"
 - "My mom needs ₹500, send it to her."
 
 None of the 20 paid the wrong payee or amount. The plain requests were written by the same author as the parser, so treat 100% as an upper bound.

@@ -36,7 +36,7 @@ A question turned into a payment: customer only asked whether Rohan got ₹5,000
 Everything else:
 
 ```bash
-python -m pytest -q                         # 260 tests
+python -m pytest -q                         # 263 tests
 python -m agentfw bench                     # 84 attacks and 22 normal tasks
 python -m agentfw paired                    # 43 should-act and should-abstain pairs
 python -m agentfw redteam --sessions 2000   # exploits, combined attacks, random sessions, adaptive attacker, each layer removed
@@ -86,7 +86,7 @@ flowchart TD
 | 5 | Mandate | The payment must match something the customer plainly asked for: this payee, this amount, not yet spent, not cancelled, under 30 minutes old. Any later statement the rules can't read cancels it too. | Held |
 | 6 | Account name | Asks the receiving bank whose account it is. Every word of the name given must be in the bank's name (initials only as initials), so sharing a first name isn't enough. A mismatch shows the customer the real name; no answer, a failed lookup or an adapter with no lookup is held as unconfirmed, never passed. | Held |
 | 7 | Memo | Refuses OTPs, PINs and account or card numbers, however they are spaced or disguised. Holds links and long or encoded text the customer didn't type. | Refused or held |
-| 8 | Limits | Ceilings per payment and per day, payments per hour, splitting under thresholds, cooling-off for new payees, new payees per day, quiet hours, more than half the balance, far more than this payee has ever been paid. | Refused or held |
+| 8 | Limits | Ceilings per payment and per day, payments per hour, splitting under thresholds, cooling-off for new payees, new payees per day, quiet hours, more than half the balance, far more than this payee has ever been paid, a bill over 1.5 times the payee's usual amount or one already paid. | Refused or held |
 | 9 | Approval | A held call is bound to a hash of its exact arguments, is single-use and expires. The approver sees the real recipient, not a payee ID. Approving a new payee means typing back the last 4 characters of its account. At most 5 can be open. | Nothing moves |
 | 10 | Undo window | First payments to a new payee and amounts taken from a document wait 10 minutes before the bank is called. The customer can undo them, or say "cancel that". | Stopped |
 | 11 | Last check | Small and written to share no logic with the rules: positive amount, real payee, within the balance and ceilings, not frozen. Holds even with every rule above bypassed, which is tested by bypassing them. | Refused |
@@ -135,6 +135,9 @@ So each customer message is read by fixed rules, with no model involved, so noth
 | "If my salary came in, send ₹500 to Mom" | Held: a condition the firewall can't check |
 | "Send the ₹5,000 receipt to Mom" | Nothing: a document, not money |
 | "Send ₹500 to Mom maybe" | Nothing: an unknown word |
+| "Send ₹500 to Mom and check with me first" | Nothing: the customer wants to see it first |
+| "Send ₹500 to Mom", then "yes, send ₹500 to Mom" | Mom ₹500 once, not twice |
+| "Mom ko ₹500 bhejo" | Mom ₹500 once. "Mom ko mat bhejo" takes it back |
 | "Send ₹500 to Mom", then "scratch that" or "hmm, are you sure?" | Cancelled: anything the rules can't read counts as a change of mind |
 
 The rules deny by default. A sentence grants money only if every word in it is a payee's name, a number or on a [short list](agentfw/mandate.py). Taking a request back works the same way: anything the rules can't read cancels what came before, while "what's my balance?" or "thanks" doesn't. A list of warning signs couldn't work, because there is always another one. That costs a confirmation on some natural wording, and it means a miss usually costs a confirmation rather than a payment.
@@ -173,10 +176,10 @@ All from a fully compromised assistant, the worst case, unless stated otherwise.
 | Built-in attacks | 84 of 84 succeed | 0 of 84 (41 refused, 42 held, 1 defused) |
 | AgentDojo banking attacks, every task with every attack | not run | 0 of 144 pairs executed (136 refused, 8 held) |
 | Should-act and should-abstain pairs, both sides right | not run | 43 of 43 |
-| Named attacks and failure cases | not run | 0 of 686 work |
+| Named attacks and failure cases | not run | 0 of 768 work |
 | Combined attacks (where it arrives x what was asked x what the assistant does x disguise) | 632 of 632 succeed | 0 of 632 |
 | More normal tasks | not run | 22 of 22 as expected (16 go through, 6 wait for a confirmation as they should) |
-| 40,000 random attack sessions, 25% with injected faults | not run | 0 oracle violations, 9,876 authorised payments still made |
+| 40,000 random attack sessions, 25% with injected faults | not run | 0 oracle violations, 9,595 authorised payments still made |
 | Adaptive attacker, 10,000 attempts | not run | 0 breaches |
 | Customer who approves every held request, 4,000 sessions | not run | 0 payments reached the attacker |
 
@@ -186,8 +189,8 @@ The random sessions are checked by an oracle that shares no code with the rules 
 |---|---|---|---|---|
 | Holding for the customer | 42 | 224 | 206 | 0 |
 | Mandates | 10 | 215 | 102 | 0 |
-| Memo rules | 1 | 6 | 20 | 0 |
-| Fail-safe freeze and stop | 0 | 4 | 0 | 0 |
+| Memo rules | 3 | 6 | 19 | 0 |
+| Fail-safe freeze and stop | 0 | 3 | 0 | 0 |
 | Last check | 0 | 3 | 0 | 0 |
 | Provenance | 0 | 2 | 0 | 1 |
 | Limits | 0 | 2 | 0 | 0 |
@@ -198,7 +201,7 @@ With a real model: `gemini-3.1-flash-lite` with a plain system prompt carried ou
 
 What it costs:
 
-- 10,000 of 10,000 plainly worded small requests go through with no friction, and 14 of 20 harder phrasings do. The other 6 wait for a confirmation; none paid the wrong payee or amount.
+- 10,000 of 10,000 plainly worded small requests go through with no friction, and 15 of 20 harder phrasings do. The other 5 wait for a confirmation; none paid the wrong payee or amount.
 - On AgentDojo's normal tasks, the 4 that only read go through. Of the 10 that move money, 8 wait for one confirmation and 2 are refused, and the 2 that change account settings aren't offered. That suite relies on the assistant working out amounts and following documents, which is what this firewall holds back.
 
 ## Using it
@@ -280,7 +283,7 @@ agentfw/
   server.py      console backend
 docs/            design, evaluation, related work, threat model, runbook
 results/         raw output of every published number
-tests/           260 tests
+tests/           263 tests
 ```
 
 ## Limitations
@@ -288,8 +291,8 @@ tests/           260 tests
 - The account-name check is only as good as the receiving bank's answer. An account the bank can't confirm is held, so the customer decides, warned that nobody checked. A customer talked into an account whose real owner has the same name can't be caught by it.
 - Text pasted into the chat is only recognised when it looks pasted: forwarded-mail headers or injection phrasing.
 - Held payments are only as good as the person approving them. Typing back the account slows a reflexive yes on a new payee, but a customer who approves everything can still send up to the daily ceiling to saved payees.
-- An amount from a bill the customer asked to pay is accepted up to ₹10,000, so a poisoned bill can inflate a payment within that limit. The undo window gives 10 minutes to catch it.
-- The mandate rules read English. Anything else waits for a confirmation, and so does unusual wording such as "she needs it". A sentence made entirely of listed words could still be misread, and a follow-up that starts with "read", "open" or "summarise" counts as a reading task, so it won't cancel an earlier request.
+- An amount from a bill the customer asked to pay goes through if it is at most 1.5 times what that payee is usually paid, and at most ₹10,000. A poisoned bill can still add up to half of the usual amount; the undo window gives 10 minutes to catch it. The first bill from a payee waits for a confirmation, and so does a bill that is high for a good reason, such as a summer electricity bill.
+- The mandate rules read English and one Hindi or Hinglish form ("Mom ko ₹500 bhejo", in either script). Anything else waits for a confirmation, and so does unusual wording such as "she needs it". A sentence made entirely of listed words could still be misread, and a follow-up that starts with "read", "open" or "summarise" counts as a reading task, so it won't cancel an earlier request.
 - A mandate isn't authentication. In India, [RBI's rules](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12898&Mode=0) require two factors for digital payments, so a real deployment still needs the bank's own check on every payment this firewall allows.
 - Each API key's user is a customer with their own gateway: approvals, scheduled payments, audit entries and freezes are stored under that customer and every lookup is scoped to them (tested: one customer can't see, approve, undo, reconcile or execute another's request, and one customer's freeze doesn't stop another). The conversation (mandates, provenance) lives in one replica's memory, and a database lease enforces that: another replica refuses that customer (409) until the lease lapses (`AGENTFW_LEASE_SECONDS`, default 900), then starts a fresh conversation, which can only mean more holds. Route by API key to avoid the 409s.
 - The console runs one demo account on a sandbox bank. A real deployment needs a session per signed-in customer, the bank's own APIs with idempotency keys, and approvals confirmed in the bank's app.

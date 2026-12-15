@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from . import db, ops
+from . import __version__, db, ops
 from .agent import make_agent, provider
 from .approval import ApprovalQueue
 from .audit import AuditLog
@@ -39,7 +39,7 @@ if settings.production and not provider():
     raise ops.ConfigError("production needs ANTHROPIC_API_KEY or GOOGLE_API_KEY for the assistant")
 store = db.connect(settings.database_url)
 audit_log = AuditLog(store, key=settings.secret["AUDIT_KEY"], previous_keys=settings.previous["AUDIT_KEY"])
-app = FastAPI(title="Agent Payment Firewall", version="1.5.0")
+app = FastAPI(title="Agent Payment Firewall", version=__version__)
 ops.install(app, settings, {"database": lambda: store.connect().close()})
 _lock = threading.Lock()  # ponytail: one lock for all customers; per-customer locks if throughput matters
 sessions: dict[str, dict] = {}  # customer -> bank, gw, agent, enforce, started

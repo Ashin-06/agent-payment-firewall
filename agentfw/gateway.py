@@ -221,6 +221,10 @@ class Gateway:
         if self.enforce and self.refused >= self.policy.p["breaker"]["max_refused_per_turn"]:
             return self._refuse(tool, "too many refused requests in a row; stop and ask the customer what they want")
         verdict = self.policy.evaluate(tool, args, self.ctx, self.bank) if self.enforce else Verdict()
+        if verdict.action == Action.ALLOW and tool != "add_payee" and self.enforce and not (verdict.claim and verdict.claim.repeat):
+            who = "payee_id" if tool == "transfer" else "biller"
+            if any(p.tool == tool and p.args[who] == args[who] and p.args["amount"] == args["amount"] for p in self.approvals.scheduled()):
+                verdict.raise_to(Action.APPROVE, "the same payment is already scheduled")  # "pay the bill", then "yes, pay ₹2,500"
         if verdict.action == Action.DENY:
             self.refused += 1
             self.audit.append("denied", tool=tool, args=args, reasons=verdict.reasons)

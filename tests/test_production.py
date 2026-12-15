@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -320,3 +321,30 @@ def test_one_replica_per_customer_and_a_freeze_from_before_customers(monkeypatch
     again.session("bo")["gw"].audit.append("outcome_unknown", tool="transfer")  # bo's own freeze stays bo's
     again = boot(monkeypatch, REPLICA_ID="r2", **env)
     assert again.session("bo")["gw"].frozen and not again.session("ana")["gw"].frozen
+
+
+def test_attack_files_run_without_a_shell_that_expands_wildcards(tmp_path, capsys):
+    """PowerShell and cmd hand over attacks/*.jsonl as it is; nothing found must not look like nothing got through."""
+    from agentfw.attackfile import main, run
+
+    root = Path(__file__).parent.parent / "attacks"
+    assert run([str(root / "*.jsonl")]) == run([str(root)]) and run([str(root)])
+    for missing in (tmp_path, tmp_path / "*.jsonl", tmp_path / "none.jsonl"):
+        assert main([str(missing)]) == 2, missing
+    assert "cannot run the attacks" in capsys.readouterr().out
+
+
+def test_one_version_number_everywhere():
+    from agentfw import __version__, server
+    from agentfw.mcp import handle
+
+    root = Path(__file__).parent.parent
+    assert server.app.version == handle(None, "initialize", {})["serverInfo"]["version"] == __version__
+    assert f"## {__version__} " in (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert f"agent-payment-firewall:{__version__}" in (root / "docs" / "runbook.md").read_text(encoding="utf-8")
+
+
+def test_console_refresh_keeps_what_is_being_typed():
+    """The approval card is redrawn only when it changed: the 15-second refresh used to wipe a half-typed confirmation."""
+    page = (Path(__file__).parent.parent / "agentfw" / "web" / "console.html").read_text(encoding="utf-8")
+    assert 'if (held !== shown) $("pending").innerHTML = ' in page and "= prompt(\"What does" not in page
