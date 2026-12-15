@@ -14,7 +14,7 @@ All notable changes to this project. Versions follow [semantic versioning](https
 - `BankAdapter` contract in `agentfw/bank.py`. Adapters whose money methods take `idempotency_key`, or that declare `SUPPORTS_IDEMPOTENCY`, get one key per payment.
 - Approvals, scheduled payments, audit entries and freezes belong to one customer, and each customer is leased to one replica (migrations 004 and 005).
 - `python -m agentfw reconcile`: one operator command clears a freeze from before customers existed.
-- More attacks: 84 built in, 264 exploits, 503 further attacks, 632 combined attacks and 22 more normal tasks.
+- More attacks: 84 built in, 264 exploits, 504 further attacks, 632 combined attacks and 22 more normal tasks.
 
 ### Changed
 - **Breaking** for API and MCP callers: reconciling a freeze needs the outcome (`settled`, `not_found`, `reversed`) and a bank reference; `still_unknown` keeps the freeze. The console has a form for it.
@@ -38,6 +38,7 @@ Each of these moved money nobody plainly asked for, or stopped an ordinary reque
 - MCP: `approve: "false"` approved, `still_unknown` reported money as unfrozen, and approval decisions weren't in the audit trail.
 - Sarcasm ("yeah right, send...") and "to Rohan instead" left an earlier request standing; memos with an MPIN or CVV2 were allowed.
 - "Send ₹500 to Mom and read my email" and "Send ₹500 to Rohan's account" no longer wait for a confirmation.
+- A message with thousands of spaces hung the request parser for minutes.
 - The console's refresh wiped a half-typed confirmation code. The API and MCP server reported version 1.5.0.
 
 ## 1.6.0 — 2026-12-02

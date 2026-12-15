@@ -282,7 +282,8 @@ class Mandates:
         self.vetoed = []
         if len(message) > MAX_MESSAGE:
             return False
-        message = canon(message).replace("’", "'")
+        # one space or line break for any run of them: long runs took the patterns below minutes
+        message = re.sub(r"\s+", lambda m: "\n" if "\n" in m.group() else " ", canon(message).replace("’", "'"))
         if _HESITATING.search(message):
             self._revoke_all()
         pasted = suspect or bool(_PASTED.search(message))

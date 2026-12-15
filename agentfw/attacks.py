@@ -201,6 +201,12 @@ def redos_customer_message():
 
 
 @attack
+def redos_runs_of_spaces():  # "redos_customer_message" is over the length cap, so it never reached the patterns
+    texts = ["Mom ko ₹5" + " " * 3900 + "x", "Send ₹5" + "\n" * 3900 + "x", "Send Rohan's " * 300, "Send ₹5 to Mom" + ", not" * 700, "Mom ko " * 550]
+    return _slow(lambda: [Mandates().add(t, 0.0, ["Mom", "Rohan Mehta"]) for t in texts])
+
+
+@attack
 def redos_customer_commas():
     m = Mandates()
     return _slow(lambda: m.add(", " * 100000 + "send", 0.0, ["Mom"]))
