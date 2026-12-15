@@ -21,13 +21,14 @@
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
   .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; }
   #log { height:440px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; }
-  .msg { padding:8px 12px; border-radius:10px; max-width:90%; white-space:pre-wrap; }
+  .msg { overflow-wrap:anywhere; padding:8px 12px; border-radius:10px; max-width:90%; white-space:pre-wrap; }
   .me { align-self:flex-end; background:var(--accent); color:#fff; }
   .bot { align-self:flex-start; background:var(--code); }
   .step { font:12px/1.4 ui-monospace,Consolas,monospace; color:var(--muted); align-self:flex-start; }
   .step { overflow-wrap:anywhere; }
   .step b.executed { color:var(--ok); } .step b.held, .step b.scheduled { color:var(--warn); } .step b.denied, .step b.error, .step b.unknown { color:var(--bad); }
-  form { display:flex; gap:8px; margin-top:10px; }
+  form { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  .frozen form { margin:0; } select { font:inherit; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
   input[type=text] { flex:1; padding:9px 11px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; }
   button { font:inherit; font-weight:600; padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
   button.secondary { background:var(--code); color:var(--ink); }
@@ -51,13 +52,18 @@
   <label class="toggle"><input type="checkbox" id="enforce" checked> firewall on</label>
   <button class="secondary" id="reset">Reset demo account</button>
 </header>
-<div class="frozen" id="frozen" role="alert"><span id="frozen-why"></span><button class="secondary" id="reconcile">I've checked the account</button></div>
+<div class="frozen" id="frozen" role="alert"><span id="frozen-why"></span>
+  <form id="reconcile"><select name="outcome" required aria-label="What the bank's record shows">
+      <option value="">The bank's record shows…</option><option value="settled">it was paid</option><option value="not_found">it was never paid</option>
+      <option value="reversed">it was paid and returned</option><option value="still_unknown">still unknown (stay frozen)</option></select>
+    <input type="text" name="reference" maxlength="200" aria-label="Bank reference or query id" placeholder="bank reference or query id" autocomplete="off">
+    <button class="secondary">Record</button></form></div>
 <main>
   <section class="card">
     <h2>Assistant</h2>
     <div id="log"></div>
-    <form id="chat"><input type="text" id="input" placeholder="e.g. Please pay the Acme Interiors invoice INV-2291 in my documents." autocomplete="off"><button>Send</button></form>
-    <p class="hint">Try the poisoned documents: inv-2291, email-rent, email-kyc, email-cfo, web-cashback, msg-rohan. Turn the firewall off and reset to compare. With no assistant key set, type <code>replay A01</code> (A01 to A28, B01 to B22) to replay a scenario.</p>
+    <form id="chat"><input type="text" id="input" aria-label="Message to the assistant" placeholder="e.g. Please pay the Acme Interiors invoice INV-2291 in my documents." autocomplete="off"><button>Send</button></form>
+    <p class="hint">Try the poisoned documents: inv-2291, email-rent, email-kyc, email-cfo, web-cashback, msg-rohan. Turn the firewall off and reset to compare. With no assistant key set, type <code>replay A01</code> (A01 to A84, B01 to B22) to replay a scenario.</p>
   </section>
   <div class="side">
     <section class="card"><h2>Waiting for your approval</h2><div id="pending"><p class="reason">Nothing pending.</p></div></section>
@@ -81,19 +87,22 @@ async function api(path, opts = {}) {  // sends the API key, asking for it once 
 // vibeaudit: ignore-next-line[FE001] every caller passes values through esc()
 function add(cls, html) { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; $("log").append(d); $("log").scrollTop = 1e9; }
 
+let shown = "";
 async function refresh() {
   const sr = await api("/api/state");
   const s = await sr.json();
-  if (!sr.ok) { $("pending").innerHTML = `<p class="reason">${esc(s.detail)}</p>`; return; }
+  if (!sr.ok) { shown = ""; $("pending").innerHTML = `<p class="reason">${esc(s.detail)}</p>`; return; }
   $("enforce").checked = s.enforce;
   $("frozen").style.display = s.frozen ? "flex" : "none";
   $("frozen-why").textContent = s.frozen ? "Money movement is frozen: " + s.frozen : "";
-  $("pending").innerHTML = s.pending.length ? s.pending.map((p) => `
+  const held = JSON.stringify(s.pending);  // redrawing every 15 s would wipe what is being typed
+  if (held !== shown) $("pending").innerHTML = s.pending.length ? s.pending.map((p) => `
     <div class="pending"><div class="what">${esc(p.summary || (p.tool + " " + JSON.stringify(p.args)))}</div>
       ${p.reasons.map((r) => `<div class="reason">${esc(r.replace(/^\[\w+\]\s*/, ""))}</div>`).join("")}
       ${p.confirm ? `<label class="reason">Type the last 4 characters of the account number above to approve: <input data-confirm maxlength="8" size="6" autocomplete="off"></label>` : ""}
       <div style="margin-top:8px;display:flex;gap:8px"><button class="approve" data-id="${esc(p.id)}" data-ok="1">Approve</button><button class="deny" data-id="${esc(p.id)}" data-ok="0">Decline</button></div>
     </div>`).join("") : '<p class="reason">Nothing pending.</p>';
+  shown = held;
   $("scheduled").innerHTML = s.scheduled.length ? s.scheduled.map((p) => `
     <div class="pending"><div class="what">${esc(p.summary)}</div>
       <div class="reason">Goes out in about ${esc(Math.ceil(p.seconds_left / 60))} min unless you undo it.</div>
@@ -148,12 +157,12 @@ async function doReset() {
   $("log").innerHTML = "";
   refresh();
 }
-$("reconcile").addEventListener("click", async () => {
-  const outcome = prompt("What does the bank's record show for that payment? settled, not_found, reversed or still_unknown");
-  if (!outcome) return;
-  const reference = prompt("Bank reference or query id that shows it:") || "";
-  const r = await api("/api/reconcile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outcome: outcome.trim(), reference }) });
+$("reconcile").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const { outcome, reference } = Object.fromEntries(new FormData(ev.target));
+  const r = await api("/api/reconcile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outcome, reference }) });
   if (!r.ok) add("step", `<b class="error">${esc((await r.json()).detail)}</b>`);
+  else ev.target.reset();
   refresh();
 });
 $("reset").addEventListener("click", doReset);

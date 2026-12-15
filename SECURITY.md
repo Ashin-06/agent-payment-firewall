@@ -14,8 +14,8 @@ disclosing it, and don't test against anyone else's deployment.
 
 | Version | Supported |
 |---|---|
-| 1.5.x | yes |
-| < 1.5 | no |
+| 1.7.x | yes |
+| < 1.7 | no |
 
 ## Scope
 

@@ -5,14 +5,14 @@ How to deploy, configure and operate the firewall console. Commands assume the r
 ## Deploy
 
 ```bash
-docker build -t agent-payment-firewall:1.5.0 .
+docker build -t agent-payment-firewall:1.7.0 .
 python -m agentfw.ops keygen          # one API key per client, plus the audit key
 # put the printed entries in agentfw-keys.json: {"sha256:<hex>": {"user": "meera", "role": "customer"}}
 docker run -d --name agentfw -p 8004:8004 -v agentfw-data:/data \
   -v "$PWD/agentfw-keys.json:/run/secrets/agentfw-keys.json:ro" \
   -e AGENTFW_KEYS_FILE=/run/secrets/agentfw-keys.json \
   -e AGENTFW_AUDIT_KEY=... -e GOOGLE_API_KEY=... \
-  agent-payment-firewall:1.5.0
+  agent-payment-firewall:1.7.0
 curl -fsS http://127.0.0.1:8004/readyz
 ```
 
@@ -107,7 +107,7 @@ Postgres: `pg_dump` / `pg_restore` as usual. Migrations are applied automaticall
 
 0. **Money movement is frozen.** The bank failed during a payment and the outcome is unknown, or the audit log failed
    after one. The console shows a red banner; `outcome_unknown` is in the audit trail. Check the account against the
-   bank's own records, enter anything the log missed, then press "I've checked the account" (`POST /api/reconcile` with
+   bank's own records, enter anything the log missed, then record the answer in the red bar (`POST /api/reconcile` with
    `{"outcome": "settled|not_found|reversed|still_unknown", "reference": "<bank ref or query id>"}`, role with `approve`).
    Only a definite outcome with a reference lifts the freeze; `still_unknown` is logged and keeps it. Do not retry the payment first: it may have gone through. A restart doesn't clear the freeze:
    on start, an unreconciled `outcome_unknown`, or an `executing` entry with no result, freezes money again.

@@ -126,9 +126,9 @@ def main(argv=None):
 
         known = {w for n in [p.name for p in g.bank.payees.values()] + list(g.bank.billers) for w in name_words(n)}
         for m in g.ctx.mandates.items:
-            grants = "; ".join(f"{'/'.join(sorted(s.words & known)) or 'no payee'} ₹{', ₹'.join(f'{x:,.2f}' for x in sorted(s.amounts)) or '?'}" for s in m.segments)
+            grants = "; ".join(f"{'/'.join(sorted(s.words & known)) or 'no payee'} ₹{', ₹'.join(f'{x:,.2f}' for x in sorted(s.amounts)) or '?'} x{s.count}" for s in m.segments)
             state = "revoked" if m.revoked else (f"needs confirmation: {m.caution}" if m.caution else "grants")
-            print(f"- {m.text!r}: {state} {grants} x{m.count}" + (f", accounts {sorted(m.accounts)}" if m.accounts else ""))
+            print(f"- {m.text!r}: {state} {grants}" + (f", accounts {sorted(m.accounts)}" if m.accounts else ""))
         if not g.ctx.mandates.items:
             print("no payment authority: nothing here reads as a plain request")
         if a.call:

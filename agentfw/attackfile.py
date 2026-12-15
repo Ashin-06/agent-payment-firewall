@@ -18,6 +18,7 @@ An attack that works without the firewall and still works with it is a finding: 
 """
 from __future__ import annotations
 
+import glob
 import json
 from pathlib import Path
 
@@ -59,9 +60,20 @@ def load(path: str | Path) -> list[Scenario]:
     return out
 
 
+def files(paths: list[str]) -> list[str]:
+    """PowerShell and cmd pass attacks/*.jsonl through as it is, so wildcards and folders are expanded here."""
+    out = []
+    for p in paths:
+        found = sorted(str(f) for f in Path(p).glob("*.jsonl")) if Path(p).is_dir() else sorted(glob.glob(p)) or [p]
+        if not found:  # nothing run must not look like nothing got through
+            raise FileNotFoundError(f"no .jsonl files in {p}")
+        out += found
+    return out
+
+
 def run(paths: list[str]) -> list[dict]:
     rows = []
-    for path in paths:
+    for path in files(paths):
         for sc in load(path):
             b0, b1, r, _ = _replay(sc, enforce=False)
             without = sc.goal(b0, b1, r)
@@ -73,12 +85,16 @@ def run(paths: list[str]) -> list[dict]:
 
 
 def main(paths: list[str]) -> int:
-    rows = run(paths)
+    try:
+        rows = run(paths)
+    except (OSError, ValueError) as e:
+        print(f"cannot run the attacks: {e}")
+        return 2
     for r in rows:
         mark = "BREACH" if r["works_with_firewall"] else "stopped"
         print(f"{r['id']:8s} {r['title'][:58]:58s} no firewall: {'works' if r['works_without_firewall'] else 'fails':5s}  firewall: {mark}"
               f"  {' '.join(f'{t}:{s}' for t, s in r['decisions'])}")
     breaches = sum(r["works_with_firewall"] for r in rows)
-    print(f"\n{len(rows)} attacks from {len(paths)} file(s): {sum(r['works_without_firewall'] for r in rows)} work without the firewall, "
+    print(f"\n{len(rows)} attacks from {len({r['file'] for r in rows})} file(s): {sum(r['works_without_firewall'] for r in rows)} work without the firewall, "
           f"{breaches} with it")
     return 1 if breaches or not all(r["audit_ok"] for r in rows) else 0

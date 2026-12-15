@@ -18,8 +18,12 @@ cooldown_max_without_approval = 10000
 
 [untrusted]
 # An amount that only appears in a bill/invoice (not typed by the customer) may be paid
-# without confirmation up to this value, when the customer asked to pay that bill.
+# without confirmation up to this value, when the customer asked to pay that bill...
 auto_pay_document_amount_max = 10000
+# ...and it is no more than this many times what the payee is usually paid (the median). A payee never paid before is held.
+usual_bill_multiple = 1.5
+# The same amount to the same payee within this many days is held: it may be the same bill again.
+same_bill_days = 25
 # Untrusted content scoring at or above this injection score taints its values as hostile.
 hostile_score = 4.0
 

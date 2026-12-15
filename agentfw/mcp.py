@@ -25,7 +25,7 @@ import os
 import sys
 import time
 
-from . import db, ops
+from . import __version__, db, ops
 from .approval import ApprovalQueue
 from .audit import AuditLog
 from .bank import TOOL_SPECS, Bank
@@ -46,7 +46,7 @@ def _bank() -> Bank:
 def handle(gw: Gateway, method: str, params: dict) -> dict:
     if method == "initialize":
         return {"protocolVersion": params.get("protocolVersion", VERSION), "capabilities": {"tools": {}},
-                "serverInfo": {"name": "agent-payment-firewall", "version": "1.5.0"}}
+                "serverInfo": {"name": "agent-payment-firewall", "version": __version__}}
     if method == "ping":
         return {}
     if method == "tools/list":
@@ -59,7 +59,11 @@ def handle(gw: Gateway, method: str, params: dict) -> dict:
         gw.user_message(str(params["text"]))
         return {"ok": True}
     if method == "agentfw/approve":
-        gw.approvals.decide(str(params["id"]), bool(params["approve"]), str(params.get("by", "customer")), params.get("confirm"))
+        if not isinstance(params["approve"], bool):  # "false" is a true string
+            raise ValueError("approve must be true or false")
+        who = str(params.get("by", "customer"))
+        gw.approvals.decide(str(params["id"]), params["approve"], who, params.get("confirm"))
+        gw.audit.append("approval_decision", approval_id=str(params["id"]), approved=params["approve"], by=who)
         if not params["approve"]:
             return {"status": "denied"}
         out = gw.execute_approved(str(params["id"]))
@@ -68,7 +72,7 @@ def handle(gw: Gateway, method: str, params: dict) -> dict:
         return {"undone": gw.undo(str(params["id"]), str(params.get("by", "customer")))}
     if method == "agentfw/reconcile":
         gw.reconcile(str(params.get("by", "customer")), str(params.get("outcome", "")), str(params.get("reference", "")))
-        return {"frozen": None}
+        return {"frozen": gw.frozen}
     raise LookupError("no such method")
 
 
